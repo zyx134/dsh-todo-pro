@@ -1,0 +1,2648 @@
+/**
+ * Host half of the `dsh-todo` bundle.
+ *
+ * Owns the durable todo domain (todos / projects / requesters / assignees /
+ * subtasks / relations), the TodoService operations shared by the Web panel and
+ * the `todo` agent tool, the fenced JSON route behind that panel, due-date
+ * reminder synchronization through `ctx.schedule`, and the smart dispatch that
+ * binds a task to a DSH workspace / session / files and hands it to an Agent.
+ *
+ * @module dsh-todo
+ */
+
+import { randomUUID } from 'node:crypto'
+
+/** Cordis plugin name. */
+export const name = 'dsh-todo-manager'
+
+/** Services required before this plugin may activate. */
+export const inject = ['storageDomain', 'tools', 'webServer']
+
+/** Durable domain name and its single unit (must match the backend's unit-name grammar).
+ * This is the on-disk storage key, so it never follows a package rename: changing
+ * it would orphan every stored todo. */
+const DOMAIN = 'dsh_todo'
+
+/** Route prefix of the panel API. */
+const API_PREFIX = '/dsh-todo-manager/api'
+
+/** Todo lifecycle states. `in_review` is reached by the Agent; `done` only by a human. */
+const STATUSES = ['todo', 'doing', 'in_review', 'done', 'closed']
+
+/** Priorities, highest first. */
+const PRIORITIES = ['P0', 'P1', 'P2', 'P3']
+
+/** Work kinds. `task` is the neutral default. */
+const TYPES = ['task', 'defect', 'feature', 'improvement']
+
+/**
+ * The owner entry that stands for the user themself. Its stored name is this
+ * locale-neutral key, so the panel renders it as 「我」 or "Me" without ever
+ * storing a translated string.
+ */
+const SELF_OWNER_KEY = '__self__'
+
+/** Title prefix of the durable reminder row for a todo. */
+const REMINDER_TITLE_PREFIX = '待办到期：'
+
+/** Recurrence frequencies supported by the completion rollover. */
+const FREQUENCIES = ['daily', 'weekly', 'monthly']
+
+/** Entity kinds that share one shape and one set of management actions. */
+const ENTITY_KINDS = ['projects', 'requesters', 'assignees']
+
+/** Table names, in one place so the spec and the API agree. */
+const TABLES = ['todos', 'projects', 'requesters', 'assignees', 'subtasks', 'relations', 'history', 'settings']
+
+/** Build tag of the host half, echoed by `state` so a stale module is visible. */
+const HOST_BUILD = 'h104'
+
+/** Newest history entries kept per todo. */
+const HISTORY_LIMIT = 100
+
+/** Default priority for a new todo. */
+const DEFAULT_PRIORITY = 'P2'
+
+/** One shared error shape thrown by service operations. */
+class TodoError extends Error {
+  constructor(code, message, status = 400) {
+    super(message)
+    this.code = code
+    this.status = status
+  }
+}
+
+/**
+ * Declare a record schema the storage domain accepts: it only calls `parse`,
+ * which must throw for an unacceptable record and return the value otherwise.
+ * @param check - validator that throws on an invalid record.
+ * @returns the schema object.
+ */
+function schemaOf(check) {
+  return {
+    parse(value) {
+      check(value)
+      return value
+    },
+  }
+}
+
+/** Assert a non-empty string field. */
+function str(value, field) {
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error(`field "${field}" must be a non-empty string`)
+  }
+}
+
+/** Assert an optional string field. */
+function optStr(value, field) {
+  if (value !== undefined && value !== null && typeof value !== 'string') {
+    throw new Error(`field "${field}" must be a string when present`)
+  }
+}
+
+/** Assert an ISO-8601 instant or null. */
+function optTime(value, field) {
+  if (value === undefined || value === null || value === '') return
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+    throw new Error(`field "${field}" must be an ISO-8601 instant when present`)
+  }
+}
+
+/** Assert an array of strings. */
+function strArray(value, field) {
+  if (value === undefined || value === null) return
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) {
+    throw new Error(`field "${field}" must be a string array when present`)
+  }
+}
+
+/** Validate one todo record at the durable boundary. */
+function checkTodo(value) {
+  if (value === null || typeof value !== 'object') throw new Error('todo record must be an object')
+  str(value.id, 'id')
+  str(value.title, 'title')
+  if (!STATUSES.includes(value.status)) throw new Error(`field "status" must be one of ${STATUSES.join(', ')}`)
+  if (!PRIORITIES.includes(value.priority)) throw new Error(`field "priority" must be one of ${PRIORITIES.join(', ')}`)
+  optStr(value.projectId, 'projectId')
+  optStr(value.requesterId, 'requesterId')
+  optStr(value.assigneeId, 'assigneeId')
+  optStr(value.notes, 'notes')
+  optStr(value.summary, 'summary')
+  optStr(value.workspaceId, 'workspaceId')
+  optStr(value.sessionId, 'sessionId')
+  optStr(value.reminderScheduleId, 'reminderScheduleId')
+  optTime(value.startAt, 'startAt')
+  optTime(value.endAt, 'endAt')
+  optTime(value.completedAt, 'completedAt')
+  optTime(value.remindedAt, 'remindedAt')
+  optTime(value.deletedAt, 'deletedAt')
+  optTime(value.createdAt, 'createdAt')
+  optTime(value.updatedAt, 'updatedAt')
+  strArray(value.tags, 'tags')
+  strArray(value.fileRefs, 'fileRefs')
+  strArray(value.links, 'links')
+  if (value.type !== undefined && !TYPES.includes(value.type)) {
+    throw new Error(`field "type" must be one of ${TYPES.join(', ')}`)
+  }
+  if (value.estimateMinutes !== undefined && value.estimateMinutes !== null
+    && (!Number.isInteger(value.estimateMinutes) || value.estimateMinutes < 0 || value.estimateMinutes > 60000)) {
+    throw new Error('field "estimateMinutes" must be a non-negative integer when present')
+  }
+  if (value.recurrence !== undefined && value.recurrence !== null) {
+    const rule = value.recurrence
+    if (typeof rule !== 'object' || !FREQUENCIES.includes(rule.freq)) {
+      throw new Error(`field "recurrence.freq" must be one of ${FREQUENCIES.join(', ')}`)
+    }
+    if (rule.interval !== undefined && (!Number.isInteger(rule.interval) || rule.interval < 1 || rule.interval > 365)) {
+      throw new Error('field "recurrence.interval" must be an integer from 1 through 365')
+    }
+    if (rule.until !== undefined && rule.until !== null && typeof rule.until !== 'string') {
+      throw new Error('field "recurrence.until" must be a date string when present')
+    }
+  }
+  if (value.dispatches !== undefined && !Array.isArray(value.dispatches)) {
+    throw new Error('field "dispatches" must be an array when present')
+  }
+}
+
+/** Validate one entity record (project / requester / assignee). */
+function checkEntity(value) {
+  if (value === null || typeof value !== 'object') throw new Error('entity record must be an object')
+  str(value.id, 'id')
+  str(value.name, 'name')
+  optStr(value.color, 'color')
+  if (typeof value.archived !== 'boolean') throw new Error('field "archived" must be a boolean')
+  optTime(value.createdAt, 'createdAt')
+  // Only a project may pin the DSH workspace it executes in; the field stays
+  // optional so an unbound project falls back to the inferred workspace.
+  optStr(value.workspaceId, 'workspaceId')
+}
+
+/** Validate one subtask record. */
+function checkSubtask(value) {
+  if (value === null || typeof value !== 'object') throw new Error('subtask record must be an object')
+  str(value.id, 'id')
+  str(value.todoId, 'todoId')
+  str(value.text, 'text')
+  if (typeof value.done !== 'boolean') throw new Error('field "done" must be a boolean')
+  if (!Number.isInteger(value.order)) throw new Error('field "order" must be an integer')
+}
+
+/** Validate one relation record. */
+function checkRelation(value) {
+  if (value === null || typeof value !== 'object') throw new Error('relation record must be an object')
+  str(value.id, 'id')
+  str(value.fromTodoId, 'fromTodoId')
+  str(value.toTodoId, 'toTodoId')
+  if (value.type !== 'blocks' && value.type !== 'related') {
+    throw new Error('field "type" must be "blocks" or "related"')
+  }
+}
+
+/** Validate one history record. */
+function checkHistory(value) {
+  if (value === null || typeof value !== 'object') throw new Error('history record must be an object')
+  str(value.id, 'id')
+  str(value.todoId, 'todoId')
+  str(value.action, 'action')
+  optStr(value.detail, 'detail')
+  optTime(value.at, 'at')
+}
+
+/**
+ * Validate one stored preference.
+ * @param value - the record to check.
+ */
+function checkSetting(value) {
+  if (value === null || typeof value !== 'object') throw new Error('setting record must be an object')
+  str(value.id, 'id')
+  str(value.key, 'key')
+  if (typeof value.value !== 'string' && typeof value.value !== 'boolean') {
+    throw new Error('setting value must be a string or a boolean')
+  }
+}
+
+/** The durable todo domain declaration. */
+const domainSpec = {
+  name: DOMAIN,
+  version: 2,
+  // Version 1 rows are still valid: no record was renamed or reshaped, so the
+  // old data must keep loading.
+  compatibleVersions: [1],
+  layout: 'per-record',
+  tables: {
+    todos: { valueSchema: schemaOf(checkTodo) },
+    projects: { valueSchema: schemaOf(checkEntity) },
+    requesters: { valueSchema: schemaOf(checkEntity) },
+    assignees: { valueSchema: schemaOf(checkEntity) },
+    subtasks: { valueSchema: schemaOf(checkSubtask) },
+    relations: { valueSchema: schemaOf(checkRelation) },
+    history: { valueSchema: schemaOf(checkHistory) },
+    settings: { valueSchema: schemaOf(checkSetting) },
+  },
+}
+
+/** Read the request body as UTF-8 text, bounded. */
+async function readBody(req, limit = 1 << 20) {
+  const chunks = []
+  let total = 0
+  for await (const chunk of req) {
+    const buffer = Buffer.from(chunk)
+    total += buffer.length
+    if (total > limit) throw new TodoError('too-large', 'request body too large', 413)
+    chunks.push(buffer)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+/** Write one JSON response. */
+function writeJson(res, status, value) {
+  const body = JSON.stringify(value)
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(body)
+}
+
+/** Trim a browser-supplied path to its workspace-relative form. */
+function normalizeFileRefs(list) {
+  if (!Array.isArray(list)) return []
+  return [...new Set(list.map(item => String(item).trim()).filter(Boolean))].slice(0, 50)
+}
+
+/**
+ * Mount the todo domain, its routes, its tool, and its reminder synchronization.
+ * @param ctx - plugin context carrying storage, tools, and the web server.
+ * @returns when every registration is in place.
+ */
+export async function apply(ctx) {
+  const domain = await ctx.storageDomain.open(domainSpec)
+  ctx.effect(() => () => { void domain.close() })
+
+
+  const todos = domain.table('todos')
+  const subtasks = domain.table('subtasks')
+  const relations = domain.table('relations')
+  const history = domain.table('history')
+  const settings = domain.table('settings')
+  const entities = {
+    projects: domain.table('projects'),
+    requesters: domain.table('requesters'),
+    assignees: domain.table('assignees'),
+  }
+
+
+  // The in-flight self-owner creation, so it happens exactly once.
+  let selfOwnerPromise = null
+
+  // The schedule service, once it is bound. `ctx.get` may not see a service
+  // that only arrives through injection, so the reminder code uses this.
+  let scheduleService = undefined
+
+  // The orphan-reminder sweep runs at most once per activation.
+  let orphanPruneTried = false
+
+
+  const now = () => new Date().toISOString()
+
+  /** Find an entity of one kind by display name (case-insensitive). */
+  function entityByName(kind, displayName) {
+    const wanted = displayName.trim().toLowerCase()
+    for (const [, entity] of entities[kind].entries()) {
+      if (entity.name.trim().toLowerCase() === wanted) return entity
+    }
+    return undefined
+  }
+
+  /**
+   * Make sure the "me" owner entity exists. A fresh profile has no owner rows,
+   * so the first task would otherwise have nobody to point at.
+   * @returns the self owner id.
+   */
+  async function ensureSelfOwnerExists() {
+    // Concurrent callers would both see "missing" and each create a row, so the
+    // work runs once and the others wait for it.
+    if (selfOwnerPromise === null) {
+      selfOwnerPromise = createSelfOwner().finally(() => { selfOwnerPromise = null })
+    }
+    return selfOwnerPromise
+  }
+
+  /** Create the self owner row, folding any duplicate into it. */
+  async function createSelfOwner() {
+    // Every row with the self name, not just the first: duplicates must all be
+    // found so they can be retired.
+    const candidates = [...entities.assignees.entries()]
+      .map(([, entity]) => entity)
+      .filter(entity => entity.name === SELF_OWNER_KEY || entity.name === '我')
+    if (candidates.length > 0) {
+      // Exactly one row survives: a live one if there is one, otherwise the
+      // first. Every other candidate is retired, so the picker shows one owner.
+      const live = candidates.filter(entity => !entity.archived)
+      const keeper = live[0] ?? candidates[0]
+      for (const duplicate of candidates) {
+        if (duplicate.id === keeper.id) continue
+        await moveReferencesTo('assignees', duplicate.id, keeper.id)
+        await entities.assignees.put(duplicate.id, { ...duplicate, archived: true })
+      }
+      if (keeper.name !== SELF_OWNER_KEY || keeper.archived) {
+        await entities.assignees.put(keeper.id, { ...keeper, name: SELF_OWNER_KEY, archived: false })
+      }
+      return keeper.id
+    }
+    const record = { id: randomUUID(), name: SELF_OWNER_KEY, color: '', archived: false, createdAt: now() }
+    await entities.assignees.put(record.id, record)
+    return record.id
+  }
+
+  // The "me" owner exists from the moment the plugin loads, so the panel's
+  // dropdown always offers it without waiting for a first edit.
+  await ensureSelfOwnerExists()
+
+
+
+
+  // Last `/todo` listing per session, so `/todo 2` can address a row by number
+  // instead of a hex id. Declared once here because both the resolver and the
+  // command handler read and write it.
+  const lastListing = new Map()
+
+  /**
+   * Remember (or forget) the numbered listing of one session.
+   *
+   * Bookkeeping never fails the command: the state change has already been
+   * committed by the time this runs, so a throw here would report a false error
+   * for an operation that succeeded.
+   * @param sessionKey - owning session, or undefined when the caller has none.
+   * @param ids - the listed ids, or null to forget.
+   */
+  function rememberListing(sessionKey, ids) {
+    if (sessionKey === undefined) return
+    try {
+      if (ids === null) lastListing.delete(sessionKey)
+      else lastListing.set(sessionKey, ids)
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-todo: listing bookkeeping failed: ${String(error)}`)
+    }
+  }
+
+  /**
+   * Project one stored todo onto the wire shape readers may rely on. Rows saved
+   * before the pointer normalisation still lack these keys, so normalising at
+   * the read boundary keeps old and new records indistinguishable without
+   * rewriting the medium.
+   * @param todo - stored record.
+   * @returns the record with every optional pointer present.
+   */
+  function shapeOf(todo) {
+    return {
+      ...todo,
+      projectId: todo.projectId ?? null,
+      requesterId: todo.requesterId ?? null,
+      assigneeId: todo.assigneeId ?? null,
+      startAt: todo.startAt ?? null,
+      endAt: todo.endAt ?? null,
+      completedAt: todo.completedAt ?? null,
+      deletedAt: todo.deletedAt ?? null,
+      reminderScheduleId: todo.reminderScheduleId ?? null,
+      sessionId: todo.sessionId ?? null,
+      workspaceId: todo.workspaceId ?? null,
+      tags: todo.tags ?? [],
+      fileRefs: todo.fileRefs ?? [],
+      links: todo.links ?? [],
+      summary: todo.summary ?? '',
+      type: TYPES.includes(todo.type) ? todo.type : 'task',
+      estimateMinutes: Number.isInteger(todo.estimateMinutes) ? todo.estimateMinutes : null,
+      recurrence: todo.recurrence ?? null,
+      dispatches: todo.dispatches ?? [],
+    }
+  }
+
+  /** Read every table as plain arrays. */
+  function snapshot() {
+    const read = table => [...table.entries()].map(([key, value]) => ({ key, value }))
+    // The self owner may still be stored under the literal 「我」 by an older
+    // build; present both spellings as one entry so the panel shows one owner.
+    const ownerRows = read(entities.assignees).map(entry => entry.value)
+    const selfRow = ownerRows.find(entity => entity.name === SELF_OWNER_KEY)
+      ?? ownerRows.find(entity => entity.name === '我')
+    const selfId = selfRow?.id
+    const assignees = selfId === undefined
+      ? ownerRows
+      : ownerRows.filter(entity => entity.id === selfId || entity.name !== '我')
+        .map(entity => (entity.id === selfId ? { ...entity, name: SELF_OWNER_KEY } : entity))
+    return {
+      todos: read(todos).map(entry => shapeOf(entry.value)),
+      subtasks: read(subtasks).map(entry => entry.value),
+      relations: read(relations).map(entry => entry.value),
+      projects: read(entities.projects).map(entry => entry.value),
+      requesters: read(entities.requesters).map(entry => entry.value),
+      assignees,
+      history: read(history).map(entry => entry.value),
+      build: HOST_BUILD,
+      tables: TABLES,
+    }
+  }
+
+  /**
+   * Append one audit entry for a todo and keep the newest HISTORY_LIMIT.
+   * @param todoId - the todo the entry belongs to.
+   * @param action - what happened, in one word.
+   * @param detail - human-readable summary of the change.
+   */
+  async function recordHistory(todoId, action, detail, meta) {
+    const entry = {
+      id: randomUUID(),
+      todoId,
+      action,
+      detail: typeof detail === 'string' ? detail.slice(0, 500) : '',
+      // Structured form of the same fact: a client renders it localized, while
+      // `detail` stays for older readers and for entries saved before this field.
+      meta: meta === undefined ? null : meta,
+      at: now(),
+    }
+    await history.put(entry.id, entry)
+    const mine = [...history.entries()]
+      .map(([key, value]) => ({ key, value }))
+      .filter(item => item.value.todoId === todoId)
+      .sort((left, right) => String(left.value.at ?? '').localeCompare(String(right.value.at ?? '')))
+    for (const stale of mine.slice(0, Math.max(0, mine.length - HISTORY_LIMIT))) {
+      await history.delete(stale.key)
+    }
+  }
+
+  /**
+   * Collect the field-level difference between two todo snapshots.
+   * @param before - previous record.
+   * @param after - next record.
+   * @returns the changed fields with display names resolved.
+   */
+  function diffChanges(before, after) {
+    const fields = ['title', 'status', 'priority', 'startAt', 'endAt', 'notes', 'summary', 'tags', 'fileRefs', 'projectId', 'requesterId', 'assigneeId']
+    const changes = []
+    for (const field of fields) {
+      const from = before?.[field]
+      const to = after?.[field]
+      if (JSON.stringify(from ?? null) === JSON.stringify(to ?? null)) continue
+      const nameOf = value => {
+        if (value === null || value === undefined || value === '') return null
+        const kind = field === 'projectId' ? 'projects' : field === 'requesterId' ? 'requesters' : field === 'assigneeId' ? 'assignees' : null
+        if (kind === null) return null
+        return entities[kind].get(value)?.name ?? value
+      }
+      changes.push({
+        field,
+        from: field.endsWith('Id') ? nameOf(from) : (Array.isArray(from) ? from.length : from),
+        to: field.endsWith('Id') ? nameOf(to) : (Array.isArray(to) ? to.length : to),
+        list: Array.isArray(from) || Array.isArray(to),
+        ref: field.endsWith('Id'),
+      })
+    }
+    return changes
+  }
+
+  /** Describe the field-level difference between two todo snapshots. */
+  function describeChange(before, after) {
+    const labels = {
+      title: '标题', notes: '备注', summary: '执行摘要', status: '状态', priority: '优先级',
+      startAt: '开始时间', endAt: '截止时间', tags: '标签', fileRefs: '关联文件',
+      projectId: '项目', requesterId: '需求人', assigneeId: '负责人',
+    }
+    const parts = []
+    for (const [key, label] of Object.entries(labels)) {
+      const from = before?.[key]
+      const to = after?.[key]
+      if (JSON.stringify(from ?? null) === JSON.stringify(to ?? null)) continue
+      const nameOf = id => {
+        if (typeof id !== 'string' || id === '') return '空'
+        const kind = key === 'projectId' ? 'projects' : key === 'requesterId' ? 'requesters' : key === 'assigneeId' ? 'assignees' : null
+        if (kind === null) return String(to ?? '')
+        return entities[kind].get(id)?.name ?? id
+      }
+      if (key === 'projectId' || key === 'requesterId' || key === 'assigneeId') {
+        parts.push(`${label} ${nameOf(from)} → ${nameOf(to)}`)
+      } else if (key === 'tags' || key === 'fileRefs') {
+        parts.push(`${label} ${(from ?? []).length} → ${(to ?? []).length}`)
+      } else {
+        parts.push(`${label} ${JSON.stringify(from ?? null)} → ${JSON.stringify(to ?? null)}`)
+      }
+    }
+    return parts.join('；')
+  }
+
+  /**
+   * Resolve one todo.
+   *
+   * An exact id wins; a unique id prefix is accepted too, because an agent
+   * usually keeps the short id it was given. When the id is unknown the error
+   * names what is available, so the next attempt can succeed.
+   * @param id - the todo id, or a unique prefix of it.
+   * @returns the stored todo.
+   */
+  function requireTodo(id) {
+    if (typeof id !== 'string' || id.trim() === '') {
+      throw new TodoError('not-found', 'a todo id is required', 404)
+    }
+    const wanted = id.trim()
+    const exact = todos.get(wanted)
+    if (exact !== undefined) return exact
+    const candidates = [...todos.entries()]
+      .map(([, todo]) => todo)
+      .filter(todo => todo.id.startsWith(wanted))
+    // A soft-deleted todo still exists; say so instead of calling it missing.
+    const deleted = candidates.filter(todo => todo.deletedAt != null)
+    if (deleted.length > 0 && candidates.filter(todo => todo.deletedAt == null).length === 0) {
+      throw new TodoError('not-found', `todo "${wanted}" is in the recycle bin`, 404)
+    }
+    const matches = candidates.filter(todo => todo.deletedAt == null)
+    if (matches.length === 1) return matches[0]
+    if (matches.length > 1) {
+      throw new TodoError('ambiguous', `${matches.length} todos share the id prefix "${wanted}"`, 409)
+    }
+    throw new TodoError('not-found', `todo "${wanted}" not found`, 404)
+  }
+
+  /** Resolve one entity by kind. */
+  function requireEntity(kind, id) {
+    const table = entities[kind]
+    const stored = typeof id === 'string' ? table.get(id) : undefined
+    if (stored === undefined) throw new TodoError('not-found', `${kind} "${String(id)}" not found`, 404)
+    return stored
+  }
+
+  /** Create one entity, reusing an existing unarchived name. */
+  async function ensureEntity(kind, displayName) {
+    const name = String(displayName ?? '').trim()
+    if (name.length === 0) return undefined
+    const matches = [...entities[kind].entries()]
+      .map(([, entity]) => entity)
+      .filter(entity => entity.name.trim().toLowerCase() === name.trim().toLowerCase())
+    if (matches.length > 0) {
+      // One live row survives; the rest are retired so the picker stays unique.
+      const live = matches.filter(entity => !entity.archived)
+      const keeper = live[0] ?? matches[0]
+      for (const duplicate of matches) {
+        if (duplicate.id === keeper.id) continue
+        // Move the references first: a retired row must not keep pointing at
+        // tasks that now show a different owner.
+        await moveReferencesTo(kind, duplicate.id, keeper.id)
+        await entities[kind].put(duplicate.id, { ...duplicate, archived: true })
+      }
+      if (keeper.archived) {
+        const revived = { ...keeper, archived: false }
+        await entities[kind].put(keeper.id, revived)
+        return revived.id
+      }
+      return keeper.id
+    }
+    const record = { id: randomUUID(), name, color: '', archived: false, createdAt: now() }
+    await entities[kind].put(record.id, record)
+    return record.id
+  }
+
+  /**
+   * Resolve the owner of a task.
+   *
+   * The panel picks an existing owner by id and types a name to create a new
+   * one, so both spellings arrive here. The id is trusted only when it names a
+   * live owner row.
+   * @param payloadId - owner id from the request envelope.
+   * @param draftId - owner id from the draft.
+   * @param name - owner name typed by the user.
+   * @returns the owner id, or undefined when nothing was requested.
+   */
+  async function resolveOwnerId(payloadId, draftId, name) {
+    for (const candidate of [payloadId, draftId]) {
+      if (typeof candidate !== 'string' || candidate === '') continue
+      const owner = entities.assignees.get(candidate)
+      if (owner !== undefined) return owner.id
+    }
+    const wanted = String(name ?? '').trim()
+    if (wanted === '') return undefined
+    return await ensureSelfOwner(wanted) ?? await ensureEntity('assignees', wanted)
+  }
+
+  /**
+   * Resolve the owner of a task to the "me" entry when the caller names it.
+   * The self entry is a single stored row, so every task that means "me" shares
+   * one owner and the per-person reports stay honest.
+   * @param displayName - requested owner name, or the self key.
+   * @returns the owner id, or undefined when nothing was requested.
+   */
+  async function ensureSelfOwner(displayName) {
+    const name = String(displayName ?? '').trim()
+    if (name !== SELF_OWNER_KEY && name !== '我' && name.toLowerCase() !== 'me') return undefined
+    // Older rows stored the literal 「我」; they are the same owner, so they are
+    // adopted and renamed to the locale-neutral key instead of forking a second
+    // entry that would split the per-owner reports.
+    const candidates = [SELF_OWNER_KEY, '我'].map(key => entityByName('assignees', key))
+    const existing = candidates.find(entity => entity !== undefined)
+    if (existing !== undefined) {
+      const next = { ...existing, name: SELF_OWNER_KEY, archived: false }
+      if (next.name !== existing.name || existing.archived) {
+        await entities.assignees.put(existing.id, next)
+      }
+      return existing.id
+    }
+    const record = { id: randomUUID(), name: SELF_OWNER_KEY, color: '', archived: false, createdAt: now() }
+    await entities.assignees.put(record.id, record)
+    return record.id
+  }
+
+  /** Normalize a client draft into a storable todo. */
+  /**
+   * Accept only a complete, supported recurrence rule.
+   * @param rule - candidate rule from a client or a stored record.
+   * @returns the normalised rule, or null.
+   */
+  function normalizeRecurrence(rule) {
+    if (rule === null || rule === undefined || typeof rule !== 'object') return null
+    if (!FREQUENCIES.includes(rule.freq)) return null
+    const interval = Number.isInteger(rule.interval) && rule.interval >= 1 ? Math.min(365, rule.interval) : 1
+    const until = typeof rule.until === 'string' && rule.until !== '' ? rule.until.slice(0, 10) : null
+    return { freq: rule.freq, interval, until }
+  }
+
+  async function normalizeDraft(draft, existing) {
+    const base = existing ?? {
+      id: randomUUID(),
+      status: 'todo',
+      priority: DEFAULT_PRIORITY,
+      createdAt: now(),
+      tags: [],
+      fileRefs: [],
+      dispatches: [],
+    }
+    // A stored row may predate the name stripping; drop the keys either way.
+    const { projectName: _p, requesterName: _r, assigneeName: _a, ...cleanBase } = base
+    const { projectName: _p2, requesterName: _r2, assigneeName: _a2, ...cleanDraft } = draft
+    const merged = { ...cleanBase, ...cleanDraft }
+    const title = String(merged.title ?? '').trim()
+    if (title.length === 0) throw new TodoError('invalid', 'title is required')
+    if (!STATUSES.includes(merged.status)) throw new TodoError('invalid', `invalid status "${merged.status}"`)
+    if (!PRIORITIES.includes(merged.priority)) throw new TodoError('invalid', `invalid priority "${merged.priority}"`)
+    if (merged.type !== undefined && merged.type !== null && merged.type !== '' && !TYPES.includes(merged.type)) {
+      throw new TodoError('invalid', `invalid type "${String(merged.type)}"`)
+    }
+    if (merged.estimateMinutes !== undefined && merged.estimateMinutes !== null && merged.estimateMinutes !== ''
+      && (!Number.isInteger(Number(merged.estimateMinutes)) || Number(merged.estimateMinutes) < 0
+        || Number(merged.estimateMinutes) > 60000)) {
+      throw new TodoError('invalid', 'estimateMinutes must be an integer from 0 through 60000')
+    }
+    if (merged.recurrence !== undefined && merged.recurrence !== null && normalizeRecurrence(merged.recurrence) === null) {
+      throw new TodoError('invalid', 'recurrence must carry a supported freq')
+    }
+    // Entity names are resolved into ids by the caller; they never belong on the
+    // stored record.
+    const { projectName: _projectName, requesterName: _requesterName, assigneeName: _assigneeName, ...carried } = merged
+    const next = {
+      ...carried,
+      title,
+      notes: typeof merged.notes === 'string' ? merged.notes : '',
+      // The completion summary lives in its own field, so the notes stay the
+      // notes and a summary never overwrites them.
+      summary: typeof merged.summary === 'string' ? merged.summary : '',
+      tags: Array.isArray(merged.tags) ? merged.tags.map(String).filter(Boolean) : [],
+      fileRefs: normalizeFileRefs(merged.fileRefs),
+      links: Array.isArray(merged.links) ? merged.links.map(String).map(link => link.trim()).filter(Boolean).slice(0, 20) : [],
+      type: merged.type === undefined || merged.type === null || merged.type === '' ? 'task' : merged.type,
+      estimateMinutes: merged.estimateMinutes === undefined || merged.estimateMinutes === null || merged.estimateMinutes === ''
+        ? null
+        : Number(merged.estimateMinutes),
+      recurrence: merged.recurrence === undefined ? null : merged.recurrence,
+      dispatches: Array.isArray(merged.dispatches) ? merged.dispatches.slice(-20) : [],
+      updatedAt: now(),
+    }
+    if (next.startAt === '') next.startAt = null
+    if (next.endAt === '') next.endAt = null
+    // Keep the optional pointers present as null so every reader sees one shape.
+    next.reminderScheduleId = next.reminderScheduleId ?? null
+    next.sessionId = next.sessionId ?? null
+    next.workspaceId = next.workspaceId ?? null
+    next.projectId = next.projectId ?? null
+    next.requesterId = next.requesterId ?? null
+    next.assigneeId = next.assigneeId ?? null
+    if (next.status === 'done' && next.completedAt == null) next.completedAt = now()
+    if (next.status !== 'done' && next.status !== 'closed') next.completedAt = null
+    return next
+  }
+
+  /**
+   * Synchronize the durable reminder of one todo with `ctx.schedule`.
+   * @param todo - the stored todo.
+   * @returns the todo, rewritten when its reminder id changed.
+   */
+  async function syncReminder(todo) {
+    const schedule = scheduleService ?? ctx.get('schedule')
+    if (schedule === undefined) return todo
+    // The reminder names the shared Session, so it has to exist first.
+    if (sharedSessionId === null) {
+      const cwd = typeof todo.cwd === 'string' ? todo.cwd : undefined
+      await ensureSharedSession(cwd)
+    }
+    // A settled todo is no longer open work, so it owns no reminder.
+    const active = todo.status !== 'done' && todo.status !== 'closed' && todo.status !== 'in_review' && todo.deletedAt == null
+    const due = todo.endAt
+    const hasFutureDue = active && typeof due === 'string' && Date.parse(due) > Date.now() + 5_000
+    const currentId = todo.reminderScheduleId
+    // One task owns one reminder: duplicates from an older build are cleared
+    // before anything is created or updated.
+    try {
+      await clearStaleReminders(todo.id, currentId === '' || currentId === undefined ? null : currentId)
+    } catch {
+      // A failed sweep must not stop the reminder from being written.
+    }
+
+    try {
+      if (currentId !== undefined && currentId !== null && currentId !== '') {
+        const view = await schedule.view({ id: currentId })
+        const alive = view !== null && typeof view === 'object' && !('code' in view)
+        if (alive && hasFutureDue) {
+          await schedule.edit({ id: currentId, action: 'update', patch: { timing: { kind: 'at', at: due } } })
+          return todo
+        }
+        if (alive) await schedule.edit({ id: currentId, action: 'delete' })
+        if (!hasFutureDue) {
+          const cleared = { ...todo, reminderScheduleId: null }
+          await todos.put(cleared.id, cleared)
+          return cleared
+        }
+      }
+      if (!hasFutureDue) return todo
+      const reminder = {
+        // The schedule API carries no metadata, so the todo id travels in the
+        // title: that is what makes a reminder findable for revocation.
+        title: `待办到期：${todo.title} [${todo.id}]`,
+        prompt: [
+          `待办「${todo.title}」已到期。`,
+          todo.endAt === null ? '' : `截止：${todo.endAt}`,
+          todo.notes === '' ? '' : `备注：${todo.notes}`,
+          '请提醒用户处理，并可用 todo 工具更新该任务状态。',
+        ].filter(Boolean).join('\n'),
+        timing: { kind: 'at', at: due },
+      }
+      // A reminder that was already revoked or replaced leaves a row behind when
+      // an older build created it; clear them so one task owns one reminder.
+      await removeReminderFor(todo.id)
+      // Every reminder lands in the one shared Session, so the whole backlog is
+      // watched in a single conversation. A Session the Host refuses (archived,
+      // or gone) falls back to its own new Session rather than losing the
+      // reminder.
+      let entry
+      if (sharedSessionId !== null) {
+        try {
+          entry = await schedule.create({ ...reminder, target: { kind: 'session', sessionId: sharedSessionId } })
+        } catch {
+          sharedSessionId = null
+        }
+      }
+      if (entry === undefined) {
+        entry = await schedule.create({ ...reminder, target: { kind: 'new_once' } })
+      }
+      const stamped = { ...todo, reminderScheduleId: entry.id }
+      await todos.put(stamped.id, stamped)
+      return stamped
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-todo: reminder sync failed: ${String(error)}`)
+      return todo
+    }
+  }
+
+  /**
+   * Score the workspaces, sessions, and files a task most likely belongs to,
+   * from this task's project affinity, the calling session, and history.
+   * @param payload - draft fields plus the caller's current session, when known.
+   * @returns the suggestion with per-signal reasons.
+   */
+  /** The marker a summary carries when it was written into the notes. */
+  const SUMMARY_MARKER = /【执行摘要】|【完成摘要】/
+
+  /**
+   * Read a summary that was written into the notes instead of its own field.
+   * @param notes - the notes text.
+   * @returns the summary, or an empty string when the notes hold none.
+   */
+  function extractSummary(notes) {
+    const text = typeof notes === 'string' ? notes : ''
+    const at = text.search(SUMMARY_MARKER)
+    if (at < 0) return ''
+    return text.slice(at).trim()
+  }
+
+  /**
+   * Remove a summary that was written into the notes.
+   * @param notes - the notes text.
+   * @returns the notes without the summary.
+   */
+  function stripSummary(notes) {
+    const text = typeof notes === 'string' ? notes : ''
+    const at = text.search(SUMMARY_MARKER)
+    if (at < 0) return text
+    return text.slice(0, at).trim()
+  }
+
+
+  /**
+   * Score every workspace against a task title.
+   *
+   * A shared word counts, and so does a shared run of characters, so a title
+   * like「zops 登录超时」finds the `zops-operation` workspace even though the
+   * strings never match exactly.
+   * @param title - the task title.
+   * @param workspaces - the workspaces to score.
+   * @returns the best match with its score, or undefined when nothing scores.
+   */
+  function matchWorkspaceByTitle(title, workspaces) {
+    const wanted = String(title ?? '').toLowerCase().trim()
+    if (wanted === '') return undefined
+    const words = wanted.split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 2)
+    let best
+    for (const workspace of workspaces) {
+      const name = String(workspace.title ?? '').toLowerCase()
+      if (name === '') continue
+      let score = 0
+      // A workspace name that appears whole in the title is decisive.
+      if (wanted.includes(name)) score = 45
+      else if (name.includes(wanted)) score = 40
+      else {
+        const shared = longestCommonRun(name, wanted)
+        if (shared >= 4) score = Math.min(38, 10 + shared * 4)
+        else {
+          const wordsHit = words.filter(word => name.includes(word)).length
+          if (wordsHit > 0) score = Math.min(35, 10 + wordsHit * 8)
+        }
+      }
+      if (score === 0) continue
+      if (best === undefined || score > best.score) best = { workspace, score }
+    }
+    return best
+  }
+
+  /**
+   * The length of the longest run of characters two strings share.
+   * @param a - first string.
+   * @param b - second string.
+   * @returns the run length, 0 when nothing is shared.
+   */
+  function longestCommonRun(a, b) {
+    let best = 0
+    for (let i = 0; i < a.length; i += 1) {
+      for (let j = 0; j < b.length; j += 1) {
+        let run = 0
+        while (i + run < a.length && j + run < b.length && a[i + run] === b[j + run]) run += 1
+        if (run > best) best = run
+      }
+    }
+    return best
+  }
+
+
+  async function suggest(payload) {
+    const draft = payload?.draft ?? {}
+    const currentCwd = typeof payload?.cwd === 'string' ? payload.cwd : undefined
+    const currentSessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : undefined
+    const all = [...todos.entries()].map(([, todo]) => todo)
+    const registry = ctx.get('workspaceRegistry')
+    const reasons = []
+    let workspaceId
+    let workspaceName
+    let score = 0
+
+    const sameProject = draft.projectId === undefined || draft.projectId === null
+      ? []
+      : all.filter(todo => todo.projectId === draft.projectId && typeof todo.workspaceId === 'string' && todo.workspaceId !== '')
+
+    // Only an explicit configuration preselects a workspace: the project's bound
+    // workspace, or the workspace this task was dispatched to before. Everything
+    // else stays on "default directory" so a dispatch never silently lands in a
+    // directory the user did not choose.
+    if (registry !== undefined) {
+      const workspaces = registry.list()
+      const project = draft.projectId === undefined ? undefined : entities.projects.get(draft.projectId)
+      const bound = project?.workspaceId
+      if (typeof bound === 'string' && bound !== '') {
+        const hit = workspaces.find(item => item.id === bound)
+        if (hit !== undefined) {
+          workspaceId = hit.id
+          workspaceName = hit.title
+          score += 50
+          reasons.push('项目已绑定工作区')
+        }
+      }
+      if (workspaceId === undefined && typeof draft.workspaceId === 'string' && draft.workspaceId !== '') {
+        const hit = workspaces.find(item => item.id === draft.workspaceId)
+        if (hit !== undefined) {
+          workspaceId = hit.id
+          workspaceName = hit.title
+          score += 40
+          reasons.push('上次派发使用的工作区')
+        }
+      }
+      // With no bound workspace, the task's own wording decides: a title that
+      // shares a word or a run of characters with a workspace name is a strong
+      // hint that the work belongs there.
+      if (workspaceId === undefined) {
+        const match = matchWorkspaceByTitle(draft.title, workspaces)
+        if (match !== undefined) {
+          workspaceId = match.workspace.id
+          workspaceName = match.workspace.title
+          score += match.score
+          reasons.push(`标题匹配工作区「${match.workspace.title}」`)
+        }
+      }
+      if (workspaceId === undefined) reasons.push('未配置工作区，使用默认目录')
+    }
+
+    const files = new Map()
+    for (const todo of sameProject) {
+      for (const file of todo.fileRefs ?? []) files.set(file, (files.get(file) ?? 0) + 1)
+    }
+    const suggestedFiles = [...files.entries()]
+      .sort((left, right) => right[1] - left[1])
+      .slice(0, 3)
+      .map(([path, count]) => ({ path, count }))
+    if (suggestedFiles.length > 0) reasons.push('同项目历史文件')
+
+    const confidence = score >= 50 ? 'high' : score >= 30 ? 'medium' : 'low'
+
+    // Offer every workspace so the panel can override the guess, and list the
+    // most recent sessions so "reuse a session" is actually reachable.
+    const workspaceChoices = registry === undefined ? [] : registry.list().map(workspace => ({
+      id: workspace.id,
+      title: workspace.title,
+      path: workspace.path,
+    }))
+    let recentSessions = []
+    const controller = ctx.get('sessionController')
+    const includeArchived = payload?.includeArchived === true
+    // Archived ids live on the workspace registry, not on a list row.
+    const archivedIds = new Set(registry?.archivedSessionIds ?? [])
+    if (controller !== undefined && typeof controller.list === 'function') {
+      try {
+        const listed = await controller.list({}, new AbortController().signal)
+        recentSessions = (listed?.items ?? [])
+          .filter(item => item.blank !== true && item.origin !== 'subagent')
+          .map(item => ({
+            sessionId: String(item.sessionId),
+            cwd: typeof item.cwd === 'string' ? item.cwd : null,
+            running: item.running === true,
+            updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : null,
+            archived: archivedIds.has(String(item.sessionId)),
+            // A list row may already carry the title on a cold cache hit.
+            title: typeof item.projections?.values?.title === 'string' ? item.projections.values.title : null,
+          }))
+          .filter(item => includeArchived || item.archived !== true)
+          .sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
+          .slice(0, 60)
+      } catch (error) {
+        ctx.logger?.warn?.(`dsh-todo: could not list sessions: ${String(error)}`)
+      }
+    }
+
+    // The `title` projection is deliberately outside the list summary key set, so
+    // a row normally arrives without it. Read each remaining title in parallel;
+    // a failure degrades that one entry to its directory label rather than
+    // dropping the whole picker.
+    if (controller !== undefined && typeof controller.projections === 'function') {
+      const pending = recentSessions.filter(session =>
+        !(typeof session.title === 'string' && session.title !== ''))
+      const concurrency = 6
+      let cursor = 0
+      /** Read one title, degrading to the directory label on any failure. */
+      const readTitle = async session => {
+        try {
+          const view = await controller.projections({ sessionId: session.sessionId }, new AbortController().signal)
+          const values = view !== null && view !== undefined && 'values' in view ? view.values : undefined
+          const title = values?.title
+          if (typeof title === 'string' && title.trim() !== '') session.title = title.trim()
+        } catch {
+          // No title for this row; the label falls back to its directory.
+        }
+      }
+      await Promise.all(Array.from({ length: concurrency }, async () => {
+        while (cursor < pending.length) {
+          const session = pending[cursor]
+          cursor += 1
+          await readTitle(session)
+        }
+      }))
+    }
+
+    // Make sure the shared Session exists, so the picker can offer it.
+    if (sharedSessionId === null) {
+      await ensureSharedSession(typeof currentCwd === 'string' ? currentCwd : undefined)
+    }
+    // Prefer a recent session already sitting in the resolved workspace; fall
+    // back to the caller's own session, then to the most recent one.
+    const sessionChoices = recentSessions.map(session => {
+      const owner = workspaceChoices.find(item => item.path === session.cwd)
+      const segments = session.cwd === null ? [] : session.cwd.split('/').filter(Boolean)
+      const tail = segments.length >= 2 ? segments.slice(-2).join('/') : segments[segments.length - 1] ?? ''
+      const directory = owner === undefined ? (tail === '' ? session.sessionId.slice(0, 8) : tail) : owner.title
+      return {
+        ...session,
+        directory,
+        // The picker shows the session's own title; the directory is context.
+        label: typeof session.title === 'string' && session.title !== '' ? session.title : directory,
+      }
+    })
+    // The shared todo Session is the default: one conversation carries the whole
+    // backlog. A session of the chosen workspace wins only when the shared one is
+    // not among the choices.
+    const shared = sessionChoices.find(session => session.sessionId === sharedSessionId)
+    const preferred = shared
+      ?? sessionChoices.find(session => session.cwd !== null && workspaceChoices.find(w => w.id === workspaceId)?.path === session.cwd)
+      ?? sessionChoices.find(session => session.sessionId === currentSessionId)
+      ?? sessionChoices[0]
+
+    return {
+      workspaceId: workspaceId ?? null,
+      workspaceName: workspaceName ?? null,
+      sessionId: currentSessionId ?? preferred?.sessionId ?? null,
+      preferredSessionId: preferred?.sessionId ?? null,
+      workspaces: workspaceChoices,
+      sessions: sessionChoices,
+      files: suggestedFiles,
+      confidence,
+      reasons,
+      cwd: currentCwd ?? null,
+    }
+  }
+
+  /** Compose the model prompt handed to a dispatched session. */
+  function buildPrompt(todo, draft = {}) {
+    const project = todo.projectId === undefined || todo.projectId === null ? undefined : entities.projects.get(todo.projectId)
+    const requester = todo.requesterId === undefined || todo.requesterId === null ? undefined : entities.requesters.get(todo.requesterId)
+    const assignee = todo.assigneeId === undefined || todo.assigneeId === null ? undefined : entities.assignees.get(todo.assigneeId)
+    // The self owner is stored under a locale-neutral key; a prompt must show the
+    // name, never the key.
+    const displayName = entity => (entity === undefined ? undefined
+      : entity.name === SELF_OWNER_KEY ? '我' : entity.name)
+    const files = normalizeFileRefs(draft.fileRefs ?? todo.fileRefs)
+    // A dispatch always means "run this task now"; filing a task is the panel's
+    // own job and never involves an agent.
+    const lines = [
+      `开始执行任务：${todo.title}`,
+      [
+        project === undefined ? null : `项目 ${displayName(project)}`,
+        requester === undefined ? null : `需求人 ${displayName(requester)}`,
+        assignee === undefined ? null : `负责人 ${displayName(assignee)}`,
+      ].filter(Boolean).join(' / '),
+      todo.endAt ? `截止：${todo.endAt}` : null,
+      todo.notes ? `备注：${todo.notes}` : null,
+      files.length > 0 ? `关联文件：${files.map(path => `@${path}`).join(' ')}` : null,
+      `这是一次执行任务，不一定能一次做完；做到哪算哪，把进展和结果都记下来。`,
+      `完成后：调用 todo 工具的 done 动作，传入 id=${todo.id} 和 summary 参数（执行摘要必须走 summary 参数，不要写进 notes/备注）；`,
+      `最后提醒用户：在对话里输入 \`/todo\` 会列出待办，再回复序号即可完成（或直接输入 \`/todo done\`）。`,
+    ].filter(line => typeof line === 'string' && line.length > 0)
+    const children = [...subtasks.entries()]
+      .map(([, subtask]) => subtask)
+      .filter(subtask => subtask.todoId === todo.id)
+      .sort((left, right) => left.order - right.order)
+    if (children.length > 0) {
+      lines.splice(2, 0, `子任务：${children.map((item, index) => `${index + 1}. ${item.text}`).join('  ')}`)
+    }
+    return lines.join('\n')
+  }
+
+  /**
+   * Hand one todo to an Agent session: reuse the bound session, or create a new
+   * one in the resolved workspace, then prompt it.
+   * @param payload - todo id plus optional workspace / session / files / prompt.
+   * @returns the session that now owns the work.
+   */
+  async function dispatch(payload) {
+    const controller = ctx.get('sessionController')
+    if (controller === undefined) throw new TodoError('unavailable', 'session controller is unavailable in this profile', 503)
+    const todo = requireTodo(payload?.id)
+    const reuse = payload?.mode === 'session' && typeof payload?.sessionId === 'string' && payload.sessionId !== ''
+    let sessionId = reuse ? payload.sessionId : undefined
+    if (sessionId === undefined) {
+      // A named workspace must exist, whatever Session runs there.
+      if (typeof payload?.workspaceId === 'string' && payload.workspaceId !== '') {
+        const registry = ctx.get('workspaceRegistry')
+        const known = registry === undefined ? undefined : registry.list().find(item => item.id === payload.workspaceId)
+        if (known === undefined) {
+          throw new TodoError('invalid', `workspace "${payload.workspaceId}" not found`)
+        }
+      }
+      // Without a session of its own, the work joins the shared todo Session, so
+      // every task is carried out in one conversation.
+      const shared = await ensureSharedSession(typeof payload?.cwd === 'string' ? payload.cwd : undefined)
+      if (shared !== null) {
+        sessionId = shared
+      } else {
+        const created = await controller.create({
+          ...(typeof payload?.workspaceId === 'string' && payload.workspaceId !== '' ? { workspaceId: payload.workspaceId } : {}),
+          ...(typeof payload?.cwd === 'string' && payload.cwd !== '' ? { cwd: payload.cwd } : {}),
+          ...(typeof payload?.agentPreset === 'string' && payload.agentPreset !== '' ? { agentPreset: payload.agentPreset } : {}),
+        })
+        sessionId = created.sessionId
+        if (typeof created.agentPreset === 'string') payload.agentPreset = created.agentPreset
+      }
+    }
+    const text = typeof payload?.prompt === 'string' && payload.prompt.trim() !== ''
+      ? payload.prompt.trim()
+      : buildPrompt(todo, payload ?? {})
+    // `prompt` requires a live cancellation signal; this call owns its own, since
+    // the dispatch completes as soon as the Agent admits the message.
+    const signal = new AbortController().signal
+    await controller.prompt({
+      requestId: randomUUID(),
+      sessionId,
+      mode: 'queue',
+      content: [{ type: 'text', text }],
+    }, signal)
+    const next = {
+      ...todo,
+      ...(payload?.workspaceId ? { workspaceId: payload.workspaceId } : {}),
+      sessionId,
+      // Starting work always means in progress, whatever the task was before.
+      status: 'doing',
+      fileRefs: normalizeFileRefs([...(todo.fileRefs ?? []), ...(payload?.fileRefs ?? [])]),
+      dispatches: [
+        ...(todo.dispatches ?? []),
+        { id: randomUUID(), sessionId, prompt: text, at: now() },
+      ].slice(-20),
+      updatedAt: now(),
+    }
+    // The work may not finish, so the task keeps a reminder while it runs; the
+    // reminder is revoked when the task settles.
+    const started = await syncReminder(next)
+    await todos.put(started.id, started)
+    await recordHistory(next.id, 'dispatch', `派发到会话 ${sessionId}`, { kind: 'dispatch', sessionId })
+    return { sessionId, prompt: text, todo: next }
+  }
+
+  /**
+   * Advance one date by a recurrence step, honouring month lengths.
+   * @param iso - current instant.
+   * @param rule - normalised recurrence rule.
+   * @returns the next instant, or null when the rule has ended.
+   */
+  function nextOccurrence(iso, rule) {
+    if (rule === null || iso === null) return null
+    const current = new Date(iso)
+    if (Number.isNaN(current.getTime())) return null
+    const step = Number.isInteger(rule.interval) ? rule.interval : 1
+    if (rule.freq === 'daily') current.setDate(current.getDate() + step)
+    else if (rule.freq === 'weekly') current.setDate(current.getDate() + step * 7)
+    else {
+      const wantedDay = current.getDate()
+      current.setDate(1)
+      current.setMonth(current.getMonth() + step)
+      const lastDay = new Date(current.getFullYear(), current.getMonth() + 1, 0).getDate()
+      current.setDate(Math.min(wantedDay, lastDay))
+    }
+    if (typeof rule.until === 'string' && rule.until !== '') {
+      const limit = new Date(`${rule.until}T23:59:59.999Z`)
+      if (!Number.isNaN(limit.getTime()) && current.getTime() > limit.getTime()) return null
+    }
+    return current.toISOString()
+  }
+
+  /**
+   * Spawn the next occurrence of a recurring todo that just completed.
+   *
+   * The finished row keeps its own history; the successor carries the same
+   * definition forward with fresh dates so the series never loses a period.
+   * @param todo - the row that just reached `done`.
+   * @returns the created successor, or null when the series has ended.
+   */
+  async function rollRecurrence(todo) {
+    const rule = normalizeRecurrence(todo.recurrence)
+    if (rule === null) return null
+    const nextEnd = nextOccurrence(todo.endAt ?? todo.completedAt ?? now(), rule)
+    if (nextEnd === null) return null
+    const shift = (iso) => {
+      if (typeof iso !== 'string') return null
+      return nextOccurrence(iso, rule)
+    }
+    const successor = await normalizeDraft({
+      ...todo,
+      id: randomUUID(),
+      status: 'todo',
+      completedAt: null,
+      deletedAt: null,
+      createdAt: now(),
+      updatedAt: now(),
+      startAt: shift(todo.startAt),
+      endAt: nextEnd,
+      reminderScheduleId: null,
+      sessionId: todo.sessionId ?? null,
+      dispatches: [],
+    })
+    // Subtasks restart uncompleted for the new period.
+    const stored = await syncReminder(successor)
+    await todos.put(stored.id, stored)
+    const children = [...subtasks.entries()].map(([, item]) => item).filter(item => item.todoId === todo.id)
+    for (const [index, child] of children.entries()) {
+      const copy = { id: randomUUID(), todoId: stored.id, text: child.text, done: false, order: index }
+      await subtasks.put(copy.id, copy)
+    }
+    await recordHistory(stored.id, 'create', `循环任务续期「${stored.title}」`, {
+      kind: 'create', title: stored.title, recurrence: true,
+    })
+    return stored
+  }
+
+  /**
+   * Remove one todo permanently together with its subtasks, its relations, and
+   * its history. Only the recycle bin's explicit purge reaches this.
+   * @param id - todo to erase.
+   */
+  async function purgeTodo(id) {
+    for (const [key, subtask] of subtasks.entries()) {
+      if (subtask.todoId === id) await subtasks.delete(key)
+    }
+    for (const [key, relation] of relations.entries()) {
+      if (relation.fromTodoId === id || relation.toTodoId === id) await relations.delete(key)
+    }
+    for (const [key, entry] of history.entries()) {
+      if (entry.todoId === id) await history.delete(key)
+    }
+    // The reminder outlives the todo otherwise, and the schedule store slowly
+    // fills with rows for todos that no longer exist.
+    await removeReminderFor(id)
+    await todos.delete(id)
+  }
+
+  /**
+   * Remove reminder rows whose todo is gone.
+   *
+   * A todo can disappear without its reminder being revoked — an import that
+   * replaces the table, or an older build without the cleanup. Those rows would
+   * keep firing, so they are cleared when the plugin loads.
+   */
+  async function pruneOrphanReminders(schedule) {
+    if (schedule === undefined) return
+    try {
+      // The catalog returns every row as an array; list() is paged.
+      const listed = typeof schedule.catalog === 'function'
+        ? await schedule.catalog()
+        : (await schedule.list({ limit: 1000 })).items
+      const rows = Array.isArray(listed) ? listed : (listed?.items ?? [])
+      // A reminder is stale when its todo is gone, or when the todo has settled
+      // and no longer needs reminding.
+      const live = new Set([...todos.entries()]
+        .map(([, todo]) => todo)
+        .filter(todo => todo.deletedAt == null && todo.status !== 'done' && todo.status !== 'closed' && todo.status !== 'in_review')
+        .map(todo => todo.title))
+      for (const row of rows) {
+        const title = String(row?.title ?? '')
+        if (!title.startsWith(REMINDER_TITLE_PREFIX)) continue
+        // The title ends with the todo id in brackets.
+        const todoTitle = title.slice(REMINDER_TITLE_PREFIX.length).replace(/\s*\[[0-9a-f-]{36}\]\s*$/i, '').trim()
+        if (live.has(todoTitle)) continue
+        const taskId = String(row?.id ?? row?.taskId ?? '')
+        if (taskId === '') continue
+        try {
+          await schedule.edit({ id: taskId, action: 'delete' })
+        } catch (error) {
+          ctx.logger?.warn?.(`dsh-todo: could not remove reminder ${taskId}: ${String(error)}`)
+        }
+      }
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-todo: could not prune orphan reminders: ${String(error)}`)
+    }
+  }
+
+  /**
+   * Remove reminder rows for one todo, keeping at most one.
+   * @param id - the todo id.
+   * @param keepId - the reminder to keep, or null to keep none.
+   * @returns the number of rows removed.
+   */
+  async function clearStaleReminders(id, keepId) {
+    const schedule = scheduleService ?? ctx.get('schedule')
+    if (schedule === undefined) return 0
+    const todo = todos.get(id)
+    const title = todo?.title
+    if (title === undefined) return 0
+    let rows
+    try {
+      const listed = typeof schedule.catalog === 'function'
+        ? await schedule.catalog()
+        : (await schedule.list({ limit: 1000 })).items
+      rows = Array.isArray(listed) ? listed : (listed?.items ?? [])
+    } catch {
+      return 0
+    }
+    let removed = 0
+    for (const row of rows) {
+      const taskId = String(row?.id ?? row?.taskId ?? '')
+      if (taskId === '' || taskId === keepId) continue
+      if (!String(row?.title ?? '').startsWith(`待办到期：${title}`)) continue
+      try {
+        await schedule.edit({ id: taskId, action: 'delete' })
+        removed += 1
+      } catch {
+        // A row the Host refuses simply stays; the sweep tries again later.
+      }
+    }
+    return removed
+  }
+
+  /**
+   * Revoke every reminder that belongs to one todo.
+   *
+   * A task can own more than one reminder row: an earlier build created rows
+   * without a todo id, and a restore can leave one behind. All of them must go
+   * when the task is finished or deleted, or they would keep firing.
+   * @param id - the todo id.
+   * @returns the number of reminders removed.
+   */
+  async function removeReminderFor(id) {
+    const schedule = scheduleService ?? ctx.get('schedule')
+    if (schedule === undefined) return 0
+    const todo = todos.get(id)
+    const title = todo?.title
+    const ids = new Set()
+    if (typeof todo?.reminderScheduleId === 'string' && todo.reminderScheduleId !== '') {
+      ids.add(todo.reminderScheduleId)
+    }
+    // Sweep the store for rows that belong to this task.
+    try {
+      const listed = typeof schedule.catalog === 'function'
+        ? await schedule.catalog()
+        : (await schedule.list({ limit: 1000 })).items
+      const rows = Array.isArray(listed) ? listed : (listed?.items ?? [])
+      for (const row of rows) {
+        const taskId = String(row?.id ?? row?.taskId ?? '')
+        if (taskId === '') continue
+        const metaId = String(row?.meta?.todoId ?? row?.payload?.todoId ?? '')
+        const rowTitle = String(row?.title ?? '')
+        const matchesMeta = metaId !== '' && metaId === id
+        const matchesTitle = title !== undefined && rowTitle.startsWith(`待办到期：${title}`)
+        if (matchesMeta || matchesTitle) ids.add(taskId)
+      }
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-todo: could not read the reminder store: ${String(error)}`)
+    }
+    let removed = 0
+    for (const taskId of ids) {
+      try {
+        await schedule.edit({ id: taskId, action: 'delete' })
+        removed += 1
+      } catch (error) {
+        ctx.logger?.warn?.(`dsh-todo: could not remove reminder ${taskId}: ${String(error)}`)
+      }
+    }
+    return removed
+  }
+
+  /**
+   * Point every task that referenced one entity at another.
+   * @param kind - the entity kind.
+   * @param fromId - the entity being retired.
+   * @param toId - the entity that survives.
+   */
+  async function moveReferencesTo(kind, fromId, toId) {
+    const field = kind === 'projects' ? 'projectId' : kind === 'requesters' ? 'requesterId' : 'assigneeId'
+    for (const [key, todo] of todos.entries()) {
+      if (todo[field] !== fromId) continue
+      await todos.put(key, { ...todo, [field]: toId, updatedAt: now() })
+    }
+  }
+
+  // The Session that receives every todo reminder and dispatch. One chat holds
+  // the whole backlog, so the user watches every task in one place.
+  let sharedSessionId = null
+
+  /**
+   * The Session every reminder and dispatch goes to.
+   *
+   * The id is stored, so a reload keeps the same conversation. A Session the
+   * user deleted is replaced by a fresh one.
+   * @param cwd - the directory the Session should own.
+   * @returns the Session id, or null when no controller is available.
+   */
+  async function ensureSharedSession(cwd) {
+    const controller = ctx.get('sessionController')
+    if (controller === undefined || typeof controller.create !== 'function') return null
+    if (sharedSessionId !== null) return sharedSessionId
+    const stored = readSetting('sharedSessionId', null)
+    if (typeof stored === 'string' && stored !== '') {
+      if (await sessionExists(controller, stored)) {
+        sharedSessionId = stored
+        return stored
+      }
+    }
+    try {
+      // The Host names the Session; a fixed id would be rejected as malformed.
+      const created = await controller.create({
+        ...(typeof cwd === 'string' && cwd !== '' ? { cwd } : {}),
+      })
+      const sessionId = created?.sessionId
+      if (typeof sessionId !== 'string' || sessionId === '') return null
+      // A fresh Session is not listed yet, so its id is taken as given; only a
+      // stored id is checked against the Host.
+      sharedSessionId = sessionId
+      await writeSetting('sharedSessionId', sessionId)
+      ctx.logger?.info?.(`dsh-todo: shared todo session ${sessionId}`)
+      return sharedSessionId
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-todo: could not create the shared session: ${String(error)}`)
+      return null
+    }
+  }
+
+  /**
+   * Whether one Session still exists.
+   * @param controller - the session controller.
+   * @param sessionId - the Session to look for.
+   * @returns true when the Session is still listed.
+   */
+  async function sessionExists(controller, sessionId) {
+    // An archived Session cannot receive a delivery, so it is not usable.
+    const registry = ctx.get('workspaceRegistry')
+    const archived = new Set(registry?.archivedSessionIds ?? [])
+    if (archived.has(sessionId)) return false
+    // A projection of the Session proves it exists without paging the list.
+    if (typeof controller.projections === 'function') {
+      try {
+        const view = await controller.projections({ sessionId }, new AbortController().signal)
+        if (view !== null && view !== undefined && !('code' in view)) return true
+      } catch {
+        return false
+      }
+    }
+    if (typeof controller.list !== 'function') return false
+    try {
+      const listed = await controller.list({}, new AbortController().signal)
+      return (listed?.items ?? []).some(item => String(item.sessionId) === sessionId)
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Read one stored preference.
+   * @param key - the preference name.
+   * @param fallback - value used when the preference was never set.
+   * @returns the stored value, or the fallback.
+   */
+  function readSetting(key, fallback) {
+    const row = settings.get(key)
+    if (row === undefined) return fallback
+    return row.value ?? fallback
+  }
+
+  /**
+   * Store one preference.
+   * @param key - the preference name.
+   * @param value - the value to keep.
+   */
+  async function writeSetting(key, value) {
+    await settings.put(key, { id: key, key, value, updatedAt: now() })
+  }
+
+  /** Human label of one entity kind, shared by errors and the panel. */
+  const ENTITY_LABEL = { projects: '项目', requesters: '需求人', assignees: '负责人' }
+
+  /** Display labels used by the Markdown export. */
+  const STATUS_LABEL_TEXT = { todo: '待办', doing: '进行中', in_review: '待验收', done: '已完成', closed: '已关闭' }
+  const TYPE_LABEL = { task: '任务', defect: '缺陷', feature: '新功能', improvement: '改进' }
+
+  /** Read one table of an incoming backup as an array. */
+  function backupTable(backup, name) {
+    const value = backup?.[name]
+    return Array.isArray(value) ? value : []
+  }
+
+  /**
+   * Validate one backup and describe the work an import would do.
+   * @param backup - parsed backup document.
+   * @returns per-table counts and any blocking problem.
+   */
+  function previewImport(backup) {
+    if (backup === null || typeof backup !== 'object') {
+      throw new TodoError('invalid', '备份内容不是有效对象')
+    }
+    if (backup.format !== undefined && backup.format !== 'dsh-todo/backup') {
+      throw new TodoError('invalid', `不认识的备份格式：${String(backup.format)}`)
+    }
+    const plan = { create: 0, update: 0, skip: 0, problems: [] }
+    const check = (table, rows, validate, existing) => {
+      for (const row of rows) {
+        try {
+          const record = table === 'todos' ? shapeOf(row) : row
+          validate(record)
+          if (typeof record.id !== 'string' || record.id === '') {
+            plan.skip += 1
+            continue
+          }
+          if (existing.has(record.id)) plan.update += 1
+          else plan.create += 1
+        } catch (error) {
+          plan.skip += 1
+          if (plan.problems.length < 5) {
+            plan.problems.push(`${table}: ${error instanceof Error ? error.message : String(error)}`)
+          }
+        }
+      }
+    }
+    const existingIds = {
+      todos: todos, projects: entities.projects, requesters: entities.requesters,
+      assignees: entities.assignees, subtasks, relations,
+    }
+    const validators = {
+      todos: checkTodo, projects: checkEntity, requesters: checkEntity,
+      assignees: checkEntity, subtasks: checkSubtask, relations: checkRelation,
+    }
+    for (const name of Object.keys(validators)) {
+      const rows = backupTable(backup, name)
+      const ids = new Set([...existingIds[name].entries()].map(([key]) => key))
+      check(name, rows, validators[name], ids)
+    }
+    return plan
+  }
+
+  /**
+   * Merge a backup into the store. A row whose id already exists is overwritten;
+   * everything else is created. Unknown shapes are skipped row by row so one bad
+   * record cannot abort the whole import.
+   * @param backup - parsed backup document.
+   * @returns how many rows landed per table.
+   */
+  async function applyImport(backup) {
+    if (backup === null || typeof backup !== 'object') {
+      throw new TodoError('invalid', '备份内容不是有效对象')
+    }
+    const written = { todos: 0, projects: 0, requesters: 0, assignees: 0, subtasks: 0, relations: 0 }
+    const skipped = []
+    /** Write one table, validating each row independently. */
+    const writeTable = async (name, table, validator, transform) => {
+      for (const row of backupTable(backup, name)) {
+        try {
+          const record = transform === undefined ? row : transform(row)
+          validator(record)
+          if (typeof record.id !== 'string' || record.id === '') throw new Error('missing id')
+          await table.put(record.id, record)
+          written[name] += 1
+        } catch (error) {
+          if (skipped.length < 10) skipped.push(`${name}: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+    }
+    await writeTable('projects', entities.projects, checkEntity)
+    await writeTable('requesters', entities.requesters, checkEntity)
+    await writeTable('assignees', entities.assignees, checkEntity)
+    await writeTable('todos', todos, checkTodo, shapeOf)
+    await writeTable('subtasks', subtasks, checkSubtask)
+    await writeTable('relations', relations, checkRelation)
+    // Reminders follow the imported due dates rather than the backup's stale ids.
+    for (const [, todo] of [...todos.entries()]) {
+      if (todo.deletedAt != null) continue
+      const refreshed = await syncReminder({ ...todo, reminderScheduleId: null })
+      if (refreshed.reminderScheduleId !== todo.reminderScheduleId) {
+        await todos.put(refreshed.id, refreshed)
+      }
+    }
+    ctx.logger?.info?.(`dsh-todo: imported ${JSON.stringify(written)}`)
+    return { written, skipped }
+  }
+
+  /** Apply one API action and return its value. */
+  async function runAction(action, payload) {
+    switch (action) {
+      case 'state': {
+        // The schedule service may have arrived after activation.
+        const schedule = scheduleService ?? ctx.get('schedule')
+        if (schedule !== undefined && !orphanPruneTried) {
+          orphanPruneTried = true
+          scheduleService = schedule
+          await pruneOrphanReminders(schedule)
+        }
+        return snapshot()
+      }
+
+      /** The locale-neutral key of the "me" owner entry, created on demand. */
+      /** The shared Session that carries every reminder and dispatch. */
+      case 'sharedSession': {
+        const id = await ensureSharedSession(undefined)
+        return { sessionId: id, title: '待办助手' }
+      }
+
+      case 'selfOwner': {
+        const id = await ensureSelfOwnerExists()
+        return { key: SELF_OWNER_KEY, id }
+      }
+
+      case 'create': {
+        const draft = payload?.draft ?? {}
+        const record = await normalizeDraft(draft)
+        // The editor puts the entity names inside the draft; a direct API call
+        // puts them beside it. Both spellings are accepted.
+        const projectName = payload?.projectName ?? draft.projectName ?? ''
+        const requesterName = payload?.requesterName ?? draft.requesterName ?? ''
+        const assigneeName = payload?.assigneeName ?? draft.assigneeName ?? ''
+        record.projectId = await ensureEntity('projects', projectName) ?? record.projectId ?? null
+        record.requesterId = await ensureEntity('requesters', requesterName) ?? record.requesterId ?? null
+        // The self owner must exist before a task can point at it.
+        const selfId = await ensureSelfOwnerExists()
+        // A picked owner arrives as an id; free text arrives as a name. A task
+        // with no owner at all belongs to me.
+        record.assigneeId = await resolveOwnerId(payload?.assigneeId, draft.assigneeId, assigneeName)
+          ?? selfId
+        const stored = await syncReminder(record)
+        await todos.put(stored.id, stored)
+        await recordHistory(stored.id, 'create', `创建「${stored.title}」`, { kind: 'create', title: stored.title })
+        return { todo: shapeOf(stored) }
+      }
+
+      case 'update': {
+        const existing = requireTodo(payload?.id)
+        const updateDraft = payload?.patch ?? payload?.draft ?? {}
+        // Accept both spellings: `patch` is the wire name, `draft` is what the
+        // editor form builds. Reading only one silently discarded every field
+        // except the free-text entity names.
+        // A summary written into the notes is moved to its own field, so the
+        // notes keep only the request.
+        const settledDraft = { ...updateDraft }
+        if (typeof settledDraft.summary !== 'string' || settledDraft.summary === '') {
+          const salvaged = extractSummary(settledDraft.notes ?? existing.notes)
+          if (salvaged !== '') {
+            settledDraft.summary = salvaged
+            settledDraft.notes = stripSummary(settledDraft.notes ?? existing.notes)
+          }
+        }
+        const merged = await normalizeDraft(settledDraft, existing)
+        const projectName = payload?.projectName ?? updateDraft.projectName ?? ''
+        const requesterName = payload?.requesterName ?? updateDraft.requesterName ?? ''
+        const assigneeName = payload?.assigneeName ?? updateDraft.assigneeName ?? ''
+        merged.projectId = await ensureEntity('projects', projectName) ?? merged.projectId ?? null
+        merged.requesterId = await ensureEntity('requesters', requesterName) ?? merged.requesterId ?? null
+        merged.assigneeId = await resolveOwnerId(payload?.assigneeId, updateDraft.assigneeId, assigneeName)
+          ?? merged.assigneeId ?? null
+        const stored = await syncReminder(merged)
+        // A settled task must leave no reminder behind: every row that belongs
+        // to it is revoked, not just the one the record points at. Waiting for
+        // acceptance counts as settled, because the work is already done.
+        const finished = stored.status === 'done' || stored.status === 'closed' || stored.status === 'in_review'
+        if (finished) {
+          await removeReminderFor(stored.id)
+          stored.reminderScheduleId = null
+        }
+        await todos.put(stored.id, stored)
+        // A recurring row that just completed spawns its next period.
+        const wasDone = existing.status === 'done'
+        if (!wasDone && stored.status === 'done' && stored.recurrence !== null) {
+          await rollRecurrence(stored)
+        }
+        const diff = describeChange(existing, stored)
+        await recordHistory(
+          stored.id,
+          'update',
+          diff === '' ? '保存（无字段变化）' : diff,
+          { kind: 'update', changes: diffChanges(existing, stored) },
+        )
+        return { todo: shapeOf(stored) }
+      }
+
+      case 'remove': {
+        const existing = requireTodo(payload?.id)
+        // syncReminder returns the row with its reminder id cleared; keeping the
+        // original object left a pointer to a schedule task that no longer
+        // existed, so a restored row advertised a reminder that was gone.
+        // A deleted task must leave no reminder behind either.
+        await removeReminderFor(existing.id)
+        if (payload?.hard === true) {
+          await purgeTodo(existing.id)
+        } else {
+          await todos.put(existing.id, {
+            ...existing,
+            reminderScheduleId: null,
+            deletedAt: now(),
+            updatedAt: now(),
+          })
+          await recordHistory(existing.id, 'delete', `移入回收站「${existing.title}」`, { kind: 'delete', title: existing.title })
+        }
+        return { id: existing.id }
+      }
+
+      case 'restore': {
+        const existing = requireTodo(payload?.id)
+        const restored = { ...existing, deletedAt: null, updatedAt: now() }
+        await todos.put(restored.id, restored)
+        await recordHistory(restored.id, 'restore', `从回收站恢复「${restored.title}」`, { kind: 'restore', title: restored.title })
+        return { todo: restored }
+      }
+
+      /**
+       * Copy one todo into a fresh, uncompleted row. Subtasks come along reset to
+       * pending; dispatch bookkeeping and reminders do not, because the copy has
+       * not been worked on yet.
+       */
+      case 'duplicate': {
+        const source = requireTodo(payload?.id)
+        const copy = await normalizeDraft({
+          ...source,
+          id: randomUUID(),
+          status: 'todo',
+          completedAt: null,
+          deletedAt: null,
+          createdAt: now(),
+          updatedAt: now(),
+          reminderScheduleId: null,
+          sessionId: null,
+          dispatches: [],
+          // Recurrence is a property of the series, not of one occurrence.
+          recurrence: null,
+          title: String(payload?.title ?? '').trim() !== ''
+            ? String(payload.title).trim()
+            : `${source.title} (副本)`,
+        })
+        const stored = await syncReminder(copy)
+        await todos.put(stored.id, stored)
+        const children = [...subtasks.entries()]
+          .map(([, item]) => item)
+          .filter(item => item.todoId === source.id)
+          .sort((left, right) => left.order - right.order)
+        for (const [index, child] of children.entries()) {
+          const next = { id: randomUUID(), todoId: stored.id, text: child.text, done: false, order: index }
+          await subtasks.put(next.id, next)
+        }
+        await recordHistory(stored.id, 'create', `复制自「${source.title}」`, {
+          kind: 'create', title: stored.title, duplicatedFrom: source.id,
+        })
+        return { todo: stored, copiedSubtasks: children.length }
+      }
+
+      /** Empty the recycle bin: permanently remove every soft-deleted todo. */
+      case 'purgeAll': {
+        const doomed = [...todos.entries()]
+          .map(([, todo]) => todo)
+          .filter(todo => todo.deletedAt != null)
+        for (const todo of doomed) await purgeTodo(todo.id)
+        return { removed: doomed.length }
+      }
+
+      case 'bulk': {
+        const ids = Array.isArray(payload?.ids) ? payload.ids : []
+        const patch = payload?.patch ?? {}
+        for (const id of ids) {
+          const existing = todos.get(id)
+          if (existing === undefined) continue
+          const merged = await normalizeDraft(patch, existing)
+          // A bulk edit must keep the reminder in step with the row, and a
+          // bulk completion must revoke it.
+          const stored = await syncReminder(merged)
+          const finished = stored.status === 'done' || stored.status === 'closed' || stored.status === 'in_review'
+          if (finished) {
+            await removeReminderFor(stored.id)
+            stored.reminderScheduleId = null
+          }
+          await todos.put(stored.id, stored)
+        }
+        return { updated: ids.length }
+      }
+
+      case 'entity.create': {
+        const id = await ensureEntity(payload?.kind, payload?.name)
+        return { id: id ?? null }
+      }
+
+      case 'entity.rename': {
+        const existing = requireEntity(payload?.kind, payload?.id)
+        const name = String(payload?.name ?? '').trim()
+        if (name.length === 0) throw new TodoError('invalid', 'name is required')
+        // Two live rows sharing a name would make every dropdown ambiguous, so a
+        // rename onto an existing name is refused and points at the merge action.
+        const clash = entityByName(payload.kind, name)
+        if (clash !== undefined && clash.id !== existing.id && !clash.archived) {
+          throw new TodoError('duplicate-name', `已有同名${ENTITY_LABEL[payload.kind] ?? payload.kind}「${name}」，请先合并`)
+        }
+        await entities[payload.kind].put(existing.id, { ...existing, name })
+        return { id: existing.id, name }
+      }
+
+      /**
+       * Update one entity in place. Only a project accepts `workspaceId`; an
+       * empty string clears the binding so the project falls back to inference.
+       */
+      case 'entity.update': {
+        const kind = payload?.kind
+        const existing = requireEntity(kind, payload?.id)
+        const next = { ...existing }
+        if (typeof payload?.name === 'string') {
+          const name = payload.name.trim()
+          if (name.length === 0) throw new TodoError('invalid', 'name is required')
+          const clash = entityByName(kind, name)
+          if (clash !== undefined && clash.id !== existing.id && !clash.archived) {
+            throw new TodoError('duplicate-name', `已有同名${ENTITY_LABEL[kind] ?? kind}「${name}」，请先合并`)
+          }
+          // The name already exists on an archived row: that row is the one the
+          // user means, so its references move here and it goes away instead of
+          // leaving a second row with the same name.
+          const all = [...entities[kind].entries()]
+            .map(([, entity]) => entity)
+            .filter(entity => entity.id !== existing.id
+              && entity.name.trim().toLowerCase() === name.toLowerCase())
+          let absorbedArchived = false
+          for (const stale of all) {
+            if (stale.archived) absorbedArchived = true
+            await moveReferencesTo(kind, stale.id, existing.id)
+            await entities[kind].delete(stale.id)
+          }
+          next.name = name
+          // Taking over an archived name brings it back to life.
+          if (absorbedArchived) next.archived = false
+        }
+        if (payload?.workspaceId !== undefined) {
+          if (kind !== 'projects') throw new TodoError('invalid', 'only a project can bind a workspace')
+          const workspaceId = String(payload.workspaceId ?? '').trim()
+          if (workspaceId === '') {
+            delete next.workspaceId
+          } else {
+            const registry = ctx.get('workspaceRegistry')
+            if (registry !== undefined && registry.get(workspaceId) === undefined) {
+              throw new TodoError('invalid', `workspace "${workspaceId}" not found`)
+            }
+            next.workspaceId = workspaceId
+          }
+        }
+        if (typeof payload?.archived === 'boolean') next.archived = payload.archived
+        await entities[kind].put(next.id, next)
+        return { entity: next }
+      }
+
+      /**
+       * Collapse every same-name group of one kind into a single row, moving the
+       * references of the losers onto the survivor. Grouping is case-insensitive
+       * and considers active rows only, so archived leftovers never block a live
+       * name.
+       */
+      case 'entity.mergeDuplicates': {
+        const kind = payload?.kind
+        if (ENTITY_LABEL[kind] === undefined) throw new TodoError('invalid', 'unknown entity kind')
+        const field = kind === 'projects' ? 'projectId' : kind === 'requesters' ? 'requesterId' : 'assigneeId'
+        // Archived leftovers are included: a stray archived duplicate is exactly
+        // what clutters the picker, and merging it costs nothing.
+        const all = [...entities[kind].entries()].map(([, entity]) => entity)
+        const groups = new Map()
+        for (const entity of all) {
+          const key = entity.name.trim().toLowerCase()
+          if (!groups.has(key)) groups.set(key, [])
+          groups.get(key).push(entity)
+        }
+        const merged = []
+        for (const [, group] of groups) {
+          if (group.length < 2) continue
+          // Survivor: a live row first, then the most referenced, then the oldest.
+          const ranked = group
+            .map(entity => ({
+              entity,
+              uses: [...todos.entries()].filter(([, todo]) => todo[field] === entity.id).length,
+            }))
+            .sort((left, right) => Number(left.entity.archived) - Number(right.entity.archived)
+              || right.uses - left.uses
+              || String(left.entity.createdAt ?? '').localeCompare(String(right.entity.createdAt ?? '')))
+          const survivor = ranked[0].entity
+          for (const loser of ranked.slice(1)) {
+            // The references move first, then the row goes away: archiving it
+            // again would leave the duplicate in the list, which is exactly what
+            // the merge is meant to clear.
+            await moveReferencesTo(kind, loser.entity.id, survivor.id)
+            await entities[kind].delete(loser.entity.id)
+            merged.push({ kept: survivor.id, retired: loser.entity.id, name: survivor.name })
+          }
+          // A group made only of archived rows is history, so the survivor is
+          // retired too unless something still points at it.
+          const survivorUses = [...todos.entries()].filter(([, todo]) => todo[field] === survivor.id).length
+          if (survivor.archived && survivorUses === 0) {
+            await entities[kind].delete(survivor.id)
+            merged[merged.length - 1] = { ...merged[merged.length - 1], kept: null }
+          }
+        }
+        return { merged, groups: merged.length }
+      }
+
+      /**
+       * Remove one entity for good. A row that live todos still reference is
+       * refused: merging first keeps the references meaningful.
+       */
+      case 'entity.delete': {
+        const kind = payload?.kind
+        if (ENTITY_LABEL[kind] === undefined) throw new TodoError('invalid', 'unknown entity kind')
+        const existing = requireEntity(kind, payload?.id)
+        const field = kind === 'projects' ? 'projectId' : kind === 'requesters' ? 'requesterId' : 'assigneeId'
+        const users = [...todos.entries()]
+          .map(([, todo]) => todo)
+          .filter(todo => todo[field] === existing.id)
+        if (users.length > 0) {
+          throw new TodoError('in-use', `还有 ${users.length} 条待办引用「${existing.name}」，请先合并或改派`)
+        }
+        await entities[kind].delete(existing.id)
+        return { id: existing.id }
+      }
+
+      /** Every DSH workspace a project may bind, for the project settings panel. */
+      case 'workspaces': {
+        const registry = ctx.get('workspaceRegistry')
+        if (registry === undefined) return { workspaces: [] }
+        return {
+          workspaces: registry.list().map(workspace => ({
+            id: workspace.id,
+            title: workspace.title,
+            path: workspace.path,
+          })),
+        }
+      }
+
+      case 'entity.merge': {
+        const kind = payload?.kind
+        const from = requireEntity(kind, payload?.fromId)
+        const to = requireEntity(kind, payload?.toId)
+        const field = kind === 'projects' ? 'projectId' : kind === 'requesters' ? 'requesterId' : 'assigneeId'
+        for (const [key, todo] of todos.entries()) {
+          if (todo[field] === from.id) await todos.put(key, { ...todo, [field]: to.id, updatedAt: now() })
+        }
+        await entities[kind].put(from.id, { ...from, archived: true })
+        return { merged: from.id, into: to.id }
+      }
+
+      case 'entity.archive': {
+        const existing = requireEntity(payload?.kind, payload?.id)
+        await entities[payload.kind].put(existing.id, { ...existing, archived: payload?.archived !== false })
+        return { id: existing.id }
+      }
+
+      case 'subtask.list': {
+        const list = [...subtasks.entries()]
+          .map(([, subtask]) => subtask)
+          .filter(subtask => subtask.todoId === payload?.todoId)
+          .sort((left, right) => left.order - right.order)
+        return { subtasks: list }
+      }
+
+      case 'subtask.replace': {
+        const todoId = String(payload?.todoId ?? '')
+        requireTodo(todoId)
+        const items = Array.isArray(payload?.items) ? payload.items : []
+        const previous = [...subtasks.entries()].map(([, subtask]) => subtask).filter(subtask => subtask.todoId === todoId)
+        for (const subtask of previous) await subtasks.delete(subtask.id)
+        const written = []
+        for (const [index, item] of items.entries()) {
+          const record = {
+            id: typeof item?.id === 'string' && item.id !== '' ? item.id : randomUUID(),
+            todoId,
+            text: String(item?.text ?? '').trim(),
+            done: item?.done === true,
+            order: index,
+          }
+          if (record.text.length === 0) continue
+          await subtasks.put(record.id, record)
+          written.push(record)
+        }
+        return { subtasks: written }
+      }
+
+      case 'relation.add': {
+        const from = requireTodo(payload?.fromTodoId)
+        const to = requireTodo(payload?.toTodoId)
+        if (from.id === to.id) throw new TodoError('invalid', 'a task cannot depend on itself')
+        const type = payload?.type === 'related' ? 'related' : 'blocks'
+        const all = [...relations.entries()].map(([, relation]) => relation)
+        if (all.some(relation => relation.fromTodoId === from.id && relation.toTodoId === to.id && relation.type === type)) {
+          return { id: null }
+        }
+        if (type === 'blocks') {
+          const edges = all.filter(relation => relation.type === 'blocks')
+          const reachable = (start, goal) => {
+            const stack = [start]
+            const seen = new Set()
+            while (stack.length > 0) {
+              const current = stack.pop()
+              if (current === goal) return true
+              if (seen.has(current)) continue
+              seen.add(current)
+              for (const edge of edges) if (edge.fromTodoId === current) stack.push(edge.toTodoId)
+            }
+            return false
+          }
+          if (reachable(to.id, from.id)) throw new TodoError('invalid', 'this dependency would create a cycle')
+        }
+        const record = { id: randomUUID(), fromTodoId: from.id, toTodoId: to.id, type }
+        await relations.put(record.id, record)
+        return { id: record.id }
+      }
+
+      case 'relation.remove': {
+        if (typeof payload?.id === 'string' && relations.get(payload.id) !== undefined) await relations.delete(payload.id)
+        return { id: payload?.id ?? null }
+      }
+
+      /** Recycle bin: soft-deleted todos, newest deletion first. */
+      case 'deleted.list': {
+        return {
+          todos: [...todos.entries()]
+            .map(([, todo]) => todo)
+            .filter(todo => todo.deletedAt != null)
+            .sort((left, right) => String(right.deletedAt).localeCompare(String(left.deletedAt))),
+        }
+      }
+
+      /** Permanent removal from the recycle bin. */
+      case 'purge': {
+        const existing = requireTodo(payload?.id)
+        await purgeTodo(existing.id)
+        return { id: existing.id }
+      }
+
+      /** Audit trail of one todo, newest first. */
+      case 'history.list': {
+        return {
+          entries: [...history.entries()]
+            .map(([, entry]) => entry)
+            .filter(entry => entry.todoId === payload?.todoId)
+            .sort((left, right) => String(right.at).localeCompare(String(left.at))),
+        }
+      }
+
+      /** The whole audit trail, newest first, for the change log view. */
+      case 'history.all': {
+        return {
+          entries: [...history.entries()]
+            .map(([, entry]) => entry)
+            .sort((left, right) => String(right.at).localeCompare(String(left.at)))
+            .slice(0, 200),
+        }
+      }
+
+      /** Full, lossless backup of every table. */
+      case 'export.json': {
+        const snap = snapshot()
+        return {
+          format: 'dsh-todo/backup',
+          version: 1,
+          exportedAt: now(),
+          counts: {
+            todos: snap.todos.length,
+            projects: snap.projects.length,
+            requesters: snap.requesters.length,
+            assignees: snap.assignees.length,
+            subtasks: snap.subtasks.length,
+            relations: snap.relations.length,
+          },
+          todos: snap.todos,
+          projects: snap.projects,
+          requesters: snap.requesters,
+          assignees: snap.assignees,
+          subtasks: snap.subtasks,
+          relations: snap.relations,
+        }
+      }
+
+      /** Human-readable export: one checkbox line per todo, metadata indented. */
+      case 'export.markdown': {
+        const snap = snapshot()
+        const nameOf = (kind, id) => (id === null ? null : entities[kind].get(id)?.name ?? null)
+        const lineOf = todo => {
+          const box = todo.status === 'done' ? '[x]' : '[ ]'
+          const meta = []
+          if (todo.type !== 'task') meta.push(TYPE_LABEL[todo.type] ?? todo.type)
+          meta.push(todo.priority)
+          meta.push(STATUS_LABEL_TEXT[todo.status] ?? todo.status)
+          const project = nameOf('projects', todo.projectId)
+          if (project !== null) meta.push(project)
+          const assignee = nameOf('assignees', todo.assigneeId)
+          if (assignee !== null) meta.push(`@${assignee}`)
+          const requester = nameOf('requesters', todo.requesterId)
+          if (requester !== null) meta.push(`需求 ${requester}`)
+          if (todo.startAt !== null || todo.endAt !== null) {
+            meta.push(`${(todo.startAt ?? '?').slice(0, 10)} → ${(todo.endAt ?? '?').slice(0, 10)}`)
+          }
+          const body = [`- ${box} ${todo.title}`, `      ${meta.join(' · ')}`]
+          if (todo.notes !== '') body.push(`      备注: ${todo.notes.replace(/\n/g, ' ')}`)
+          if ((todo.summary ?? '') !== '') body.push(`      执行摘要: ${todo.summary.replace(/\n/g, ' ')}`)
+          if (todo.tags.length > 0) body.push(`      标签: ${todo.tags.join(', ')}`)
+          if (todo.estimateMinutes !== null) body.push(`      预估: ${todo.estimateMinutes} 分钟`)
+          if (todo.recurrence !== null) body.push(`      循环: ${todo.recurrence.freq} / ${todo.recurrence.interval}`)
+          return body.join('\n')
+        }
+        const openRows = snap.todos.filter(todo => todo.deletedAt == null && todo.status !== 'done' && todo.status !== 'closed')
+        const doneRows = snap.todos.filter(todo => todo.deletedAt == null && todo.status === 'done')
+        const parts = [
+          `# 待办事项导出 · ${new Date().toISOString().slice(0, 10)}`,
+          '',
+          `共 ${openRows.length} 条未完成 · ${doneRows.length} 条已完成`,
+          '',
+          '## 未完成',
+          ...openRows.map(lineOf),
+          '',
+          '## 已完成',
+          ...doneRows.map(lineOf),
+        ]
+        return { markdown: parts.join('\n') }
+      }
+
+      /**
+       * Dry-run an import: report what would be created, updated, or skipped
+       * without touching the medium.
+       */
+      case 'import.preview':
+        return previewImport(payload?.backup)
+
+      /** Merge a backup; ids that already exist are updated, new ones created. */
+      case 'import.apply':
+        return applyImport(payload?.backup)
+
+      case 'suggest':
+        return suggest(payload)
+
+      case 'dispatch':
+        return dispatch(payload)
+
+      /**
+       * Keep one todo as a todo: write it, keep its reminder in step, and record
+       * the change. No Session and no Agent are involved — filing a task is the
+       * panel's own job.
+       */
+      case 'file': {
+        const todo = requireTodo(payload?.id)
+        // Filing starts the task, so it moves to in progress like a dispatch
+        // does — only without a Session or an Agent.
+        const next = await syncReminder({
+          ...todo,
+          status: 'doing',
+          updatedAt: now(),
+        })
+        await todos.put(next.id, next)
+        await recordHistory(next.id, 'update', '创建待办并置为进行中', {
+          kind: 'update',
+          changes: diffChanges(todo, next),
+        })
+        // The reminder is the task's own automation; report whether it already
+        // existed so the panel never claims it created a second one.
+        return {
+          todo: shapeOf(next),
+          sessionId: null,
+          reminder: next.reminderScheduleId ?? null,
+          reminderExisted: todo.reminderScheduleId === next.reminderScheduleId
+            && typeof todo.reminderScheduleId === 'string'
+            && todo.reminderScheduleId !== '',
+        }
+      }
+
+      case 'dispatch.preview': {
+        const todo = requireTodo(payload?.id)
+        return { prompt: buildPrompt(todo, payload ?? {}) }
+      }
+
+      default:
+        throw new TodoError('bad-action', `unknown action "${String(action)}"`)
+    }
+  }
+
+  // ---- HTTP route behind the Web panel ------------------------------------
+
+  /** Admit one browser request through Connection's trust gate when present. */
+  function admitted(req) {
+    const connection = ctx.get('connection')
+    if (connection === undefined) return true
+    const rejection = connection.requestRejection
+    if (typeof rejection === 'function') return rejection.call(connection, req) === undefined
+    const admit = connection.admit
+    if (typeof admit === 'function') {
+      const verdict = admit.call(connection, req)
+      return !(verdict !== null && typeof verdict === 'object' && 'rejection' in verdict)
+    }
+    return true
+  }
+
+  const handler = async (req, res) => {
+    try {
+      if (!admitted(req)) {
+        writeJson(res, 403, { ok: false, error: { code: 'forbidden', message: 'forbidden' } })
+        return
+      }
+      if (req.method === 'GET') {
+        writeJson(res, 200, { ok: true, value: { plugin: name, version: 1 } })
+        return
+      }
+      if (req.method !== 'POST') {
+        writeJson(res, 405, { ok: false, error: { code: 'method', message: 'POST required' } })
+        return
+      }
+      const raw = await readBody(req)
+      const body = raw.trim() === '' ? {} : JSON.parse(raw)
+      const value = await runAction(body?.action, body?.payload)
+      writeJson(res, 200, { ok: true, value })
+    } catch (error) {
+      const status = error instanceof TodoError ? error.status : 500
+      const code = error instanceof TodoError ? error.code : 'internal'
+      writeJson(res, status, { ok: false, error: { code, message: error instanceof Error ? error.message : String(error) } })
+    }
+  }
+
+  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: API_PREFIX, handler }))
+
+  // ---- Agent tool ---------------------------------------------------------
+
+  const tool = {
+    name: 'todo',
+    description: [
+      'Read and change the shared todo list (the same data the Todo panel shows).',
+      'Use `add` to record a task before doing substantive work, `list` to see open work,',
+      '`update` to change fields, `done` to complete, and `move` to advance status.',
+      'A task reaches `in_review` when you finish it; only a human confirms `done`.',
+      'When you finish, tell the user that `/todo` lists open items and a reply of its number completes one.',
+    ].join(' '),
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['action'],
+      properties: {
+        action: {
+          type: 'string',
+          required: true,
+          enum: ['add', 'list', 'get', 'update', 'done', 'move', 'remove', 'dispatch'],
+          description: 'Operation to perform.',
+        },
+        id: { type: 'string', description: 'Task id, required by get/update/done/move/remove/dispatch.' },
+        title: { type: 'string', description: 'Task goal; required by add.' },
+        project: { type: 'string', description: 'Project name; created when new.' },
+        requester: { type: 'string', description: 'Requester name; created when new.' },
+        assignee: { type: 'string', description: 'Owner name; created when new.' },
+        status: {
+          type: 'string',
+          enum: STATUSES,
+          description: 'Target status for update/move.',
+        },
+        priority: { type: 'string', enum: PRIORITIES, description: 'Priority; defaults to P2.' },
+        startAt: { type: 'string', description: 'Start instant, ISO-8601.' },
+        endAt: { type: 'string', description: 'Due instant, ISO-8601; drives the reminder.' },
+        notes: { type: 'string', description: 'Free-form notes.' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Tags.' },
+        files: { type: 'array', items: { type: 'string' }, description: 'Workspace-relative file paths this task concerns.' },
+        summary: { type: 'string', description: 'Completion summary, written to the todo summary field.' },
+        filter: {
+          type: 'string',
+          enum: ['open', 'today', 'overdue', 'done', 'all'],
+          description: 'List filter; defaults to open.',
+        },
+        limit: { type: 'integer', description: 'Maximum rows to return; defaults to 50.' },
+      },
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_args, value) => [{ type: 'text', text: String(value?.text ?? 'ok') }],
+    },
+    async execute(args, exec) {
+      const action = args?.action
+      const agent = exec?.agent
+      const cwd = agent?.session?.header?.cwd
+      const sessionId = agent?.id
+      if (action === 'list') {
+        const filter = args?.filter ?? 'open'
+        const limit = Number.isInteger(args?.limit) ? args.limit : 50
+        const today = new Date().toISOString().slice(0, 10)
+        const rows = [...todos.entries()]
+          .map(([, todo]) => todo)
+          .filter(todo => todo.deletedAt == null)
+          .filter(todo => {
+            if (filter === 'all') return true
+            if (filter === 'done') return todo.status === 'done'
+            if (todo.status === 'done' || todo.status === 'closed') return false
+            if (filter === 'overdue') return typeof todo.endAt === 'string' && todo.endAt.slice(0, 10) < today
+            if (filter === 'today') return typeof todo.endAt === 'string' && todo.endAt.slice(0, 10) === today
+            return true
+          })
+          .sort((left, right) => String(left.endAt ?? '9999').localeCompare(String(right.endAt ?? '9999')))
+          .slice(0, limit)
+          .map(todo => ({
+            id: todo.id,
+            title: todo.title,
+            status: todo.status,
+            priority: todo.priority,
+            due: todo.endAt ?? null,
+          }))
+        // The text is what an agent reads, so it must carry the ids it needs
+        // to act on a todo afterwards.
+        const text = rows.length === 0
+          ? 'No matching todos.'
+          : rows.map(todo => `${todo.id}  ${todo.status}  ${todo.title}`).join('\n')
+        return { text, todos: rows }
+      }
+      if (action === 'add') {
+        const record = await normalizeDraft({
+          title: args?.title,
+          status: 'todo',
+          priority: args?.priority ?? DEFAULT_PRIORITY,
+          startAt: args?.startAt ?? null,
+          endAt: args?.endAt ?? null,
+          notes: args?.notes ?? '',
+          summary: args?.summary ?? '',
+          tags: args?.tags ?? [],
+          fileRefs: args?.files ?? [],
+          workspaceId: typeof args?.workspaceId === 'string' ? args.workspaceId : null,
+          sessionId: sessionId ?? null,
+        })
+        record.projectId = await ensureEntity('projects', args?.project ?? '') ?? null
+        record.requesterId = await ensureEntity('requesters', args?.requester ?? '') ?? null
+        record.assigneeId = await ensureSelfOwner(args?.assignee ?? '')
+          ?? await ensureEntity('assignees', args?.assignee ?? '')
+          ?? null
+        if (cwd !== undefined && registryOf().length > 0) {
+          const binding = await suggest({ draft: { projectId: record.projectId }, cwd, sessionId })
+          if (binding.workspaceId !== null) record.workspaceId = binding.workspaceId
+        }
+        const stored = await syncReminder(record)
+        await todos.put(stored.id, stored)
+        return { text: `Created todo ${stored.id}: ${stored.title}`, id: stored.id }
+      }
+      if (action === 'get') {
+        const todo = requireTodo(args?.id)
+        return { text: JSON.stringify(todo), todo }
+      }
+      if (action === 'update') {
+        const existing = requireTodo(args?.id)
+        const patch = {}
+        for (const key of ['title', 'notes', 'summary', 'priority', 'startAt', 'endAt', 'status']) {
+          if (args?.[key] !== undefined) patch[key] = args[key]
+        }
+        if (Array.isArray(args?.tags)) patch.tags = args.tags
+        if (Array.isArray(args?.files)) patch.fileRefs = args.files
+        const merged = await normalizeDraft(patch, existing)
+        if (typeof args?.project === 'string') merged.projectId = await ensureEntity('projects', args.project) ?? null
+        if (typeof args?.requester === 'string') merged.requesterId = await ensureEntity('requesters', args.requester) ?? null
+        if (typeof args?.assignee === 'string') {
+          merged.assigneeId = await ensureSelfOwner(args.assignee)
+            ?? await ensureEntity('assignees', args.assignee)
+            ?? null
+        }
+        const stored = await syncReminder(merged)
+        await todos.put(stored.id, stored)
+        return { text: `Updated todo ${stored.id}.`, todo: stored }
+      }
+      if (action === 'done' || action === 'move') {
+        const existing = requireTodo(args?.id)
+        const target = action === 'done' ? 'in_review' : (args?.status ?? 'doing')
+        if (!STATUSES.includes(target)) throw new TodoError('invalid', `invalid status "${target}"`)
+        // A summary sent as `notes` is moved to its own field: the notes hold
+        // the request, the summary holds what was done.
+        const suppliedSummary = typeof args?.summary === 'string' && args.summary !== '' ? args.summary : ''
+        const notesText = typeof args?.notes === 'string' ? args.notes : existing.notes
+        const salvaged = suppliedSummary !== '' ? suppliedSummary : extractSummary(notesText)
+        const cleanedNotes = suppliedSummary !== '' || salvaged === ''
+          ? notesText
+          : stripSummary(notesText)
+        const merged = await normalizeDraft({
+          status: target,
+          ...(salvaged === '' ? {} : { summary: salvaged }),
+          ...(cleanedNotes === notesText ? {} : { notes: cleanedNotes }),
+        }, existing)
+        const stored = await syncReminder(merged)
+        // The work is finished once the todo waits for acceptance, so it is no
+        // longer open work and must not remind anyone. A closed todo counts too.
+        const settled = stored.status === 'done' || stored.status === 'closed' || stored.status === 'in_review'
+        if (settled) {
+          await removeReminderFor(stored.id)
+          stored.reminderScheduleId = null
+        }
+        await todos.put(stored.id, stored)
+        const hint = target === 'in_review' ? 'Waiting for human acceptance.' : ''
+        return { text: `Todo ${stored.id} is now ${target}. ${hint}`.trim(), todo: stored }
+      }
+      if (action === 'remove') {
+        const existing = requireTodo(args?.id)
+        const cleared = await syncReminder({ ...existing, status: 'closed' })
+        await todos.put(existing.id, {
+          ...existing,
+          reminderScheduleId: cleared.reminderScheduleId ?? null,
+          deletedAt: now(),
+          updatedAt: now(),
+        })
+        return { text: `Removed todo ${existing.id}.` }
+      }
+      if (action === 'dispatch') {
+        const todo = requireTodo(args?.id)
+        const result = await dispatch({ id: todo.id, cwd, sessionId, fileRefs: args?.files ?? [] })
+        return { text: `Dispatched to session ${result.sessionId}.`, sessionId: result.sessionId }
+      }
+      throw new TodoError('bad-action', `unknown action "${String(action)}"`)
+    },
+  }
+
+  /** Registry list helper used by tool-side auto binding. */
+  function registryOf() {
+    const registry = ctx.get('workspaceRegistry')
+    return registry === undefined ? [] : registry.list()
+  }
+
+  // ---- Chat command: /todo -------------------------------------------------
+
+  /**
+   * Resolve one todo from user text typed after `/todo`. Accepts a full id, a
+   * unique id prefix of four or more characters, or an exact title.
+   * @param text - raw token from the command line.
+   * @returns the matching todo, or the reason it could not be resolved.
+   */
+  function resolveFromText(text, sessionId) {
+    const wanted = String(text ?? '').trim()
+    if (wanted === '') return { error: 'missing-target' }
+    // A bare small integer addresses the last listing shown in this session.
+    if (/^\d{1,3}$/.test(wanted) && sessionId !== undefined) {
+      const listing = lastListing.get(String(sessionId))
+      if (listing !== undefined) {
+        const index = Number(wanted) - 1
+        if (index >= 0 && index < listing.length) {
+          const hit = todos.get(listing[index])
+          if (hit !== undefined) return { todo: hit }
+        }
+      }
+    }
+    const live = [...todos.entries()]
+      .map(([, todo]) => todo)
+      .filter(todo => todo.deletedAt == null)
+    const byId = live.find(todo => todo.id === wanted)
+    if (byId !== undefined) return { todo: byId }
+    if (wanted.length >= 4) {
+      const prefixed = live.filter(todo => todo.id.startsWith(wanted))
+      if (prefixed.length === 1) return { todo: prefixed[0] }
+      if (prefixed.length > 1) return { error: 'ambiguous' }
+    }
+    const byTitle = live.filter(todo => todo.title.trim() === wanted)
+    if (byTitle.length === 1) return { todo: byTitle[0] }
+    if (byTitle.length > 1) return { error: 'ambiguous' }
+    const fuzzy = live.filter(todo => todo.title.includes(wanted))
+    if (fuzzy.length === 1) return { todo: fuzzy[0] }
+    return { error: 'not-found' }
+  }
+
+  /** Short display line for one todo inside a command reply. */
+  function commandLine(todo, index) {
+    const day = typeof todo.endAt === 'string' ? ` · ${todo.endAt.slice(0, 10)}` : ''
+    return `${index === undefined ? '' : `${index}. `}${todo.title} [${todo.status}]${day} · \`${todo.id.slice(0, 8)}\``
+  }
+
+  /**
+   * Move one todo to a target status from the chat command.
+   * @param todo - resolved todo.
+   * @param status - destination status.
+   * @returns the user-facing confirmation text.
+   */
+  async function commandSetStatus(todo, status) {
+    const merged = await normalizeDraft({ status }, todo)
+    const stored = await syncReminder(merged)
+    // A settled task must leave no reminder behind, exactly like the panel's
+    // own update path: every reminder of this task is revoked, not just the one
+    // the row points at.
+    const finished = stored.status === 'done' || stored.status === 'closed' || stored.status === 'in_review'
+    if (finished) {
+      await removeReminderFor(stored.id)
+      stored.reminderScheduleId = null
+    }
+    await todos.put(stored.id, stored)
+    await recordHistory(stored.id, 'update', `状态 ${todo.status} → ${status}（聊天命令）`)
+    return `已把「${todo.title}」设为 ${status}`
+  }
+
+  const command = {
+    name: 'todo',
+    description: '完成 / 开始 / 验收 / 新增待办事项（Complete, start, review, or add a todo item）',
+    input: { hint: '直接回车＝列出并完成 · 或输入序号、标题、id' },
+    async handler(invocation) {
+      const raw = String(invocation?.rawInput ?? '').trim()
+      const sessionKey = invocation?.agent?.id === undefined ? undefined : String(invocation.agent.id)
+      try {
+        const tokens = raw.split(/\s+/).filter(Boolean)
+        const head = tokens[0]
+        const rest = tokens.slice(1).join(' ')
+        const verb = head === undefined ? '' : head.toLowerCase()
+
+        /** Show the open list and remember it for numbered replies. */
+        const listOpen = () => {
+          const open = [...todos.entries()]
+            .map(([, todo]) => todo)
+            .filter(todo => todo.deletedAt == null && todo.status !== 'done' && todo.status !== 'closed')
+            .sort((left, right) => String(left.endAt ?? '9999').localeCompare(String(right.endAt ?? '9999')))
+          rememberListing(sessionKey, open.map(todo => todo.id))
+          if (open.length === 0) return { kind: 'success', text: '没有未完成的待办事项。' }
+          return {
+            kind: 'success',
+            text: [
+              `未完成 ${open.length} 条（回复序号即可，如 \`/todo done 1\`）：`,
+              ...open.map((todo, index) => commandLine(todo, index + 1)),
+            ].join('\n'),
+          }
+        }
+
+        // Bare `/todo`, or a listing verb.
+        if (verb === '' || verb === 'list' || verb === 'ls' || verb === '列表' || verb === '查看') {
+          return listOpen()
+        }
+
+        const completeVerbs = ['done', 'ok', 'd', '完成', '好了', 'ok了']
+        if (completeVerbs.includes(verb)) {
+          // No target: finish the single item awaiting review, else list.
+          if (rest === '') {
+            const reviewing = [...todos.entries()]
+              .map(([, todo]) => todo)
+              .filter(todo => todo.deletedAt == null && todo.status === 'in_review')
+            if (reviewing.length === 1) {
+              rememberListing(sessionKey, null)
+              return { kind: 'success', text: await commandSetStatus(reviewing[0], 'done') }
+            }
+            if (reviewing.length === 0) {
+              return { kind: 'error', text: '没有待验收的任务。\n\n' + listOpen().text }
+            }
+            rememberListing(sessionKey, reviewing.map(todo => todo.id))
+            return {
+              kind: 'error',
+              text: ['待验收有多条，回复序号即可：', ...reviewing.map((todo, index) => commandLine(todo, index + 1))].join('\n'),
+            }
+          }
+          const resolved = resolveFromText(rest, sessionKey)
+          if (resolved.error !== undefined) return { kind: 'error', text: describeMiss(resolved.error, rest) }
+          return { kind: 'success', text: await commandSetStatus(resolved.todo, 'done') }
+        }
+
+        if (verb === 'start' || verb === '开始' || verb === 'doing') {
+          const resolved = resolveFromText(rest, sessionKey)
+          if (resolved.error !== undefined) return { kind: 'error', text: describeMiss(resolved.error, rest) }
+          return { kind: 'success', text: await commandSetStatus(resolved.todo, 'doing') }
+        }
+
+        if (verb === 'review' || verb === '验收') {
+          const resolved = resolveFromText(rest, sessionKey)
+          if (resolved.error !== undefined) return { kind: 'error', text: describeMiss(resolved.error, rest) }
+          return { kind: 'success', text: await commandSetStatus(resolved.todo, 'in_review') }
+        }
+
+        if (verb === 'add' || verb === '新增') {
+          if (rest === '') return { kind: 'error', text: '用法：`/todo add <任务目标>`' }
+          const record = await normalizeDraft({ title: rest, status: 'todo', priority: DEFAULT_PRIORITY })
+          const stored = await syncReminder(record)
+          await todos.put(stored.id, stored)
+          await recordHistory(stored.id, 'create', `创建「${stored.title}」（聊天命令）`, { kind: 'create', title: stored.title, viaCommand: true })
+          return { kind: 'success', text: `已创建「${stored.title}」· \`${stored.title}\`` }
+        }
+
+        // Anything else is treated as a target: an id, an index, or a title.
+        // A bare index or title resolves to "complete this".
+        const direct = resolveFromText(raw, sessionKey)
+        if (direct.error === undefined) {
+          rememberListing(sessionKey, null)
+          return { kind: 'success', text: await commandSetStatus(direct.todo, 'done') }
+        }
+        return {
+          kind: 'error',
+          text: [
+            '用法：',
+            '`/todo` 列出（之后可用序号）',
+            '`/todo 1` 完成第 1 条',
+            '`/todo done` 完成唯一待验收项',
+            '`/todo add <标题>` 新增',
+          ].join('\n'),
+        }
+      } catch (error) {
+        return { kind: 'error', text: `待办命令失败：${error instanceof Error ? error.message : String(error)}` }
+      }
+    },
+  }
+
+  /**
+   * Explain a resolution failure in the user's words.
+   * @param code - failure code.
+   * @param target - the text that failed to resolve.
+   * @returns the reply text.
+   */
+  function describeMiss(code, target) {
+    if (code === 'missing-target') return '请给出任务 id 或标题，例如 `/todo done 3c8444f3`。'
+    if (code === 'ambiguous') return `「${target}」匹配到多条任务，请用更长的 id 前缀或完整标题。`
+    return `没找到「${target}」。用 \`/todo list\` 查看当前任务。`
+  }
+
+  // `commands` may load after this plugin, so wait for it instead of probing
+  // once: a plugin that owns a slash command must not silently lose it to load
+  // order.
+  ctx.inject(['commands'], commandCtx => commandCtx.effect(
+    () => commandCtx.commands.register(command),
+    'dsh-todo.todo-command',
+  ))
+
+  // The schedule service may arrive by injection or simply be resolvable. A
+  // reminder of a todo that no longer exists would fire forever, so the store
+  // is swept as soon as the service is reachable.
+  const bindSchedule = schedule => {
+    if (schedule === undefined || schedule === null) return
+    scheduleService = schedule
+    if (orphanPruneTried) return
+    orphanPruneTried = true
+    void pruneOrphanReminders(schedule).catch(error => {
+      ctx.logger?.warn?.(`dsh-todo: reminder sweep failed: ${String(error)}`)
+    })
+  }
+  ctx.inject(['schedule'], scheduleCtx => {
+    bindSchedule(scheduleCtx.schedule)
+    return () => {}
+  })
+  // The service may already be bound, and injection may not fire for a service
+  // this plugin does not own.
+  bindSchedule(ctx.get('schedule'))
+
+  ctx.effect(() => ctx.tools.register(tool))
+
+  ctx.logger?.info?.(`dsh-todo: mounted ${TABLES.length} tables over domain "${DOMAIN}"`)
+}
