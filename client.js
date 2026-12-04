@@ -269,7 +269,7 @@ window.__ModuleLoader__.load({
      * Build tag of the client bundle. It is rendered in the panel so a stale
      * browser module is visible at a glance instead of being guessed at.
      */
-    const BUILD = 'b68'
+    const BUILD = 'b70'
     const STATUS_TONE = {
       todo: 'idle',
       doing: 'warn',
@@ -2666,7 +2666,7 @@ window.__ModuleLoader__.load({
               todo.summary ?? '',
               ...(todo.tags ?? []),
               maps.projects.get(todo.projectId)?.name ?? '',
-              maps.assignees.get(todo.assigneeId)?.name ?? '',
+              entityName(maps.assignees.get(todo.assigneeId)),
             ].join(' ').toLowerCase()
             if (!haystack.includes(query)) return false
           }
@@ -3065,7 +3065,7 @@ window.__ModuleLoader__.load({
         const todos = allTodos.filter(todo => todo.deletedAt == null)
         const open = todos.filter(todo => todo.status !== 'done' && todo.status !== 'closed')
         const byProject = groupBy(todos, todo => maps.projects.get(todo.projectId)?.name ?? '', '无项目')
-        const byAssignee = groupBy(todos, todo => maps.assignees.get(todo.assigneeId)?.name ?? '', '未指派')
+        const byAssignee = groupBy(todos, todo => entityName(maps.assignees.get(todo.assigneeId)), '未指派')
         const byPriority = ['P0', 'P1', 'P2', 'P3'].map(priority => ({
           label: priority,
           value: open.filter(todo => todo.priority === priority).length,
@@ -3398,7 +3398,7 @@ window.__ModuleLoader__.load({
         }),
 
         view === 'person' && h(GroupView, {
-          groups: groupBy(visible, todo => maps.assignees.get(todo.assigneeId)?.name ?? '', '未指派'),
+          groups: groupBy(visible, todo => entityName(maps.assignees.get(todo.assigneeId)), '未指派'),
           nameHeader: T('负责人'),
           emptyText: '没有可统计的负责人',
         }),
@@ -3502,13 +3502,17 @@ window.__ModuleLoader__.load({
                 h('div', { style: { fontSize: 10.5, color: 'var(--dsw-alias-label-secondary)' } },
                   T('按时完成率（{n} 条）', { n: report.onTime.total })))))),
 
+        // Every view says "nothing here" exactly once: list, by-person, by-project
+        // and gantt carry their own notice, so the shared one covers only the
+        // views that would otherwise render an empty frame.
         view === 'list' && visible.length === 0 && data !== null && h(ViewEmpty, {
           text: '没有符合条件的待办事项，点右上「＋ 新增待办事项」开始。',
         }),
 
-        visible.length === 0 && data !== null && h('div', {
-          style: { padding: '28px 0', textAlign: 'center', color: 'var(--dsw-alias-label-secondary)' },
-        }, T('没有符合条件的待办事项，点右上「＋ 新增待办事项」开始。')),
+        (view === 'board' || view === 'week' || view === 'month')
+          && visible.length === 0 && data !== null && h(ViewEmpty, {
+            text: '没有符合条件的待办事项，点右上「＋ 新增待办事项」开始。',
+          }),
 
         editor !== null && h(Modal, {
           title: editor.mode === 'create' ? T('新增待办事项') : T('编辑待办事项'),
@@ -3549,7 +3553,7 @@ window.__ModuleLoader__.load({
                   style: css.input,
                   list: 'todo-requesters',
                   placeholder: T('选择或输入新需求人'),
-                  value: editor.draft.requesterName !== '' ? editor.draft.requesterName : (maps.requesters.get(editor.draft.requesterId)?.name ?? ''),
+                  value: editor.draft.requesterName !== '' ? editor.draft.requesterName : entityName(maps.requesters.get(editor.draft.requesterId)),
                   onChange: event => setEditor({
                     ...editor,
                     draft: { ...editor.draft, requesterName: event.target.value, requesterId: '' },

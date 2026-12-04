@@ -45,78 +45,89 @@ parseMarketIndex(index, 'https://your-host/index.json')   // 不通过会抛错�
 | 包名 | `dsh-todo-pro`（npm 上未被占用） |
 | 仓库 | https://github.com/zyx134/dsh-todo-pro |
 | 作者 | zyx134 |
-| 版本 | 0.1.1 |
+| 版本 | 见 `package.json`（与索引同步由脚本保证） |
 | `private` | 已移除，可发布 |
 | `license` | MIT |
 | `engines.dsh` | `>=0.2.0-rc.5` |
 
-> 注意：**包名是 `dsh-todo-pro`，仓库名是 `dsh-todo-manager`**，两者不同。
-> 这没有问题——索引里 `name` 是安装目标，`repository.url` 只是展示链接。
-> 但 Git 源安装时用的是**仓库地址**，不是包名。
+包名、仓库名都是 `dsh-todo-pro`；索引里的 `name` 是安装目标，`repository.url` 是页面上的源码链接。
 
-### 仍需处理
+**npm 已登录**（`zyx134`），0.1.1 与 0.1.2 已发布。
 
-- **无 npm 登录**：`npm whoami` → `ENEEDAUTH`（当前 registry 是 `registry.npmmirror.com`）
-
-## 版本与索引同步
-
-`docs/index.json` 里的 `version` 和 `publishTimestamp` 必须与 npm 上的真实版本一致，
-否则市场会显示错误的版本或发布时间。用脚本维护：
+## 发布前自检
 
 ```bash
-npm run verify:index          # 只检查，不一致时退出码 1（可放 CI）
-npm run sync-index            # 同步：版本取 package.json，时间取 npm（未发布则取当前）
-npm run sync-index -- --stamp 1796349252   # 手动指定时间
+npm run verify:package
 ```
 
-**`postpublish` 已挂上**：`npm publish` 成功后自动跑一次同步，
-此时 npm 已知道确切发布时间，索引的 `publishTimestamp` 会被校正。
+检查项：
 
-完整的发布循环：
+| 检查 | 说明 |
+|---|---|
+| tarball 文件清单 | 实际会发布哪些文件 |
+| `meta.detail` 是否在包里 | **缺失会让详情页直接报错**（DSH 不回退） |
+| README 是否随包 | 详情页的兜底文档 |
+| `cordis.patch.yml` 是否写对包名 | 装不上就没用 |
+| 索引版本 = 包版本 | 否则市场显示旧版本 |
+| `private` / `license` / `author` / `repository` / `engines` | 发布必需字段 |
+
+**已挂到 `prepublishOnly`**：`npm publish` 前自动跑，有问题直接拦下。
+
+## 一键发布
+
+`scripts/release.mjs` 把整条发布链做完，顺序经过设计——**标签只在 npm 发布成功之后才打**，
+所以 `vX.Y.Z` 永远意味着"这个版本确实在 npm 上"。
 
 ```bash
-npm version patch    # 或 minor / major
-npm publish --access public
-git add docs/index.json package.json
-git commit -m "release $(node -p 'require("./package.json").version')"
-git push
+npm run release -- --bump patch        # 预演，什么都不改
+npm run release -- --bump patch --yes  # 真正执行
 ```
 
-## 步骤
+### 它做什么
 
-### 走 npm
-
-```bash
-# 1. 改名或加 scope，补齐 package.json 字段
-# 2. 登录
-npm login
-
-# 3. 发布（注意：public 包要显式声明）
-npm publish --access public
-
-# 4. 确认
-npm view <包名> version
+```
+检查    分支存在 / 无未完成 git 操作 / 标签未占用 / 版本未发布 / npm 已登录
+自检    verify-package.mjs（6 项）
+──────────── 以上任一失败即中止，不产生任何改动 ────────────
+1  切到 dev，npm version 升级（不自动打 tag）
+2  sync-index 对齐市场索引
+3  提交 dev 并推送
+4  合并到 main（--no-ff）
+5  npm publish
+6  postpublish 校准真实发布时间 → 在 main 补一次提交
+7  打标签 vX.Y.Z
+8  推送 main + 标签
+9  合并 main 回 dev，推送（两分支结束对齐）
 ```
 
-然后更新 `docs/index.json` 的 `versions`，重新校验。
+### 参数
 
-### 走 Git 源（推荐，避开命名冲突）
+| 参数 | 作用 |
+|---|---|
+| `--bump patch\|minor\|major` | 自动升级版本 |
+| `--version 0.2.0` | 指定确切版本（与 `--bump` 二选一） |
+| `--branch dev` | 工作分支（默认 `dev`） |
+| `--main main` | 主分支（默认 `main`） |
+| `--yes` / `-y` | 真正执行；不加就是预演 |
+| `--dry-run` | 显式预演 |
+| `--no-push` | 只在本地提交、合并、打标签，不推远端 |
+| `--skip-publish` | 不发 npm（配合 `--no-push` 可完整演练） |
 
-```bash
-# 1. 仓库打 tag（索引要精确 commit）
-git tag v0.1.1 && git push --tags
+### 出错时的行为
 
-# 2. 取 commit SHA
-git rev-parse HEAD
+| 阶段 | 退出码 | 处理 |
+|---|---|---|
+| 发布前失败 | 1 | 列出已做的改动，用 `git reset` 回退 |
+| **发布后**失败 | 2 | 打印手动补救命令（补 tag、推分支） |
 
-# 3. 把它填进 docs/index.json 的 source.commit
-node scripts/gen-index.mjs   # 或手改
+因为 `npm publish` 不可撤销，脚本在它之前的所有检查都是"宁可不做也不做错"。
 
-# 4. 校验
-node scripts/gen-index.mjs --check
-```
+### 只发 npm 不发 git？
 
-### 部署索引
+用 `--skip-publish` 的反面：直接 `npm publish --access public`，
+`prepublishOnly` 会先跑自检，`postpublish` 会校准索引。
+
+## 部署索引
 
 把 `docs/` 整个目录传到任意静态主机：
 
