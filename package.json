@@ -1,6 +1,6 @@
 {
   "name": "dsh-todo-pro",
-  "version": "0.1.2",
+  "version": "0.1.4",
   "description": "待办与需求管理：项目·需求人·负责人·起止时间·依赖·验收；未排期识别、自动化提醒、一键派发给 AI 执行",
   "author": "zyx134",
   "license": "MIT",
@@ -55,6 +55,9 @@
   "scripts": {
     "sync-index": "node scripts/sync-index.mjs",
     "verify:index": "node scripts/sync-index.mjs --check",
-    "postpublish": "node scripts/sync-index.mjs"
+    "verify:package": "node scripts/verify-package.mjs",
+    "prepublishOnly": "node scripts/verify-package.mjs",
+    "postpublish": "node scripts/sync-index.mjs",
+    "release": "node scripts/release.mjs"
   }
 }

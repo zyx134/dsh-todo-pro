@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Todo items",
-    "description": "Requirement and task management: project, requester, owner, dates, kind, estimate, recurrence, dependencies and acceptance; eight views and ten charts; dispatch any task to an AI session, with JSON backup and import.",
-    "detail": "docs/DETAIL.md"
+    "description": "Requirement and task management: project, requester, owner, dates, acceptance and reminders; unscheduled tracking; eight views and eleven charts; dispatch any task to an AI session, with JSON backup and import."
   }
 }
