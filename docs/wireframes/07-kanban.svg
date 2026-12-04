@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" font-family="-apple-system,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif">
+  <rect width="920" height="560" fill="#ffffff"/>
+  <rect width="920" height="560" fill="none" stroke="#e5e7eb"/>
+
+  <!-- header -->
+  <rect x="0" y="0" width="920" height="56" fill="#fafafa"/>
+  <text x="20" y="35" font-size="16" font-weight="600" fill="#111827">待办中心</text>
+  <g font-size="13" font-weight="500">
+    <text x="172" y="34" fill="#6b7280">列表</text>
+    <rect x="220" y="16" width="56" height="26" rx="6" fill="#0ea5e9"/>
+    <text x="248" y="34" fill="#ffffff" text-anchor="middle">看板</text>
+    <text x="292" y="34" fill="#6b7280">周</text>
+    <text x="322" y="34" fill="#6b7280">月</text>
+    <text x="352" y="34" fill="#6b7280">按人</text>
+    <text x="396" y="34" fill="#6b7280">甘特</text>
+    <text x="446" y="34" fill="#6b7280">报表</text>
+  </g>
+  <rect x="800" y="14" width="104" height="28" rx="7" fill="#2563eb"/>
+  <text x="852" y="33" font-size="13" fill="#ffffff" text-anchor="middle">＋ 新增待办</text>
+
+  <!-- 4 columns -->
+  <!-- col 1 待办 -->
+  <rect x="16" y="70" width="214" height="474" rx="10" fill="#f8fafc" stroke="#e5e7eb"/>
+  <text x="30" y="94" font-size="13" font-weight="600" fill="#6b7280">待办</text>
+  <rect x="160" y="82" width="30" height="18" rx="9" fill="#e5e7eb"/>
+  <text x="175" y="95" font-size="11" fill="#6b7280" text-anchor="middle">8</text>
+  <rect x="30" y="106" width="186" height="70" rx="8" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="40" y="126" font-size="12" fill="#111827" font-weight="500">对接微信支付回调</text>
+  <rect x="40" y="134" width="42" height="14" rx="4" fill="#e0f2fe"/><text x="61" y="144" font-size="9" fill="#0369a1" text-anchor="middle">支付</text>
+  <circle cx="66" cy="162" r="7" fill="#c7d2fe"/><text x="66" y="165" font-size="8" fill="#3730a3" text-anchor="middle">王</text>
+  <text x="78" y="165" font-size="10" fill="#6b7280">王磊 · 12-10</text>
+  <rect x="30" y="184" width="186" height="54" rx="8" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="40" y="202" font-size="12" fill="#111827" font-weight="500">需求评审</text>
+  <text x="40" y="222" font-size="10" fill="#6b7280">王磊 · 12-05</text>
+  <rect x="30" y="246" width="186" height="30" rx="6" fill="#eff6ff" stroke="#bfdbfe" stroke-dasharray="4 3"/>
+  <text x="123" y="265" font-size="11" fill="#1d4ed8" text-anchor="middle">＋ 添加</text>
+
+  <!-- col 2 进行中 -->
+  <rect x="242" y="70" width="214" height="474" rx="10" fill="#f8fafc" stroke="#e5e7eb"/>
+  <text x="256" y="94" font-size="13" font-weight="600" fill="#6b7280">进行中</text>
+  <rect x="390" y="82" width="30" height="18" rx="9" fill="#e5e7eb"/>
+  <text x="405" y="95" font-size="11" fill="#6b7280" text-anchor="middle">4</text>
+  <rect x="256" y="106" width="186" height="70" rx="8" fill="#fffbeb" stroke="#fde68a"/>
+  <text x="266" y="126" font-size="12" fill="#111827" font-weight="500">Q4 复盘报告</text>
+  <rect x="266" y="134" width="42" height="14" rx="4" fill="#e0f2fe"/><text x="287" y="144" font-size="9" fill="#0369a1" text-anchor="middle">运营</text>
+  <circle cx="292" cy="162" r="7" fill="#fbcfe8"/><text x="292" y="165" font-size="8" fill="#9d174d" text-anchor="middle">李</text>
+  <text x="304" y="165" font-size="10" fill="#b45309">李娜 · 今日到期</text>
+  <rect x="256" y="184" width="186" height="54" rx="8" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="266" y="202" font-size="12" fill="#111827" font-weight="500">版本发布支持</text>
+  <text x="266" y="222" font-size="10" fill="#6b7280">李娜 · 12-08</text>
+  <rect x="256" y="246" width="186" height="30" rx="6" fill="#eff6ff" stroke="#bfdbfe" stroke-dasharray="4 3"/>
+  <text x="349" y="265" font-size="11" fill="#1d4ed8" text-anchor="middle">＋ 添加</text>
+
+  <!-- col 3 已完成 -->
+  <rect x="468" y="70" width="214" height="474" rx="10" fill="#f8fafc" stroke="#e5e7eb"/>
+  <text x="482" y="94" font-size="13" font-weight="600" fill="#6b7280">已完成</text>
+  <rect x="616" y="82" width="30" height="18" rx="9" fill="#e5e7eb"/>
+  <text x="631" y="95" font-size="11" fill="#6b7280" text-anchor="middle">6</text>
+  <rect x="482" y="106" width="186" height="54" rx="8" fill="#f0fdf4" stroke="#bbf7d0"/>
+  <text x="492" y="124" font-size="12" fill="#111827" font-weight="500" text-decoration="line-through">登录接口联调</text>
+  <text x="492" y="144" font-size="10" fill="#6b7280">赵强 · 12-01 完成</text>
+  <rect x="482" y="168" width="186" height="54" rx="8" fill="#f0fdf4" stroke="#bbf7d0"/>
+  <text x="492" y="186" font-size="12" fill="#111827" font-weight="500" text-decoration="line-through">数据口径对齐</text>
+  <text x="492" y="206" font-size="10" fill="#6b7280">赵强 · 12-02 完成</text>
+  <rect x="482" y="246" width="186" height="30" rx="6" fill="#eff6ff" stroke="#bfdbfe" stroke-dasharray="4 3"/>
+  <text x="575" y="265" font-size="11" fill="#1d4ed8" text-anchor="middle">＋ 添加</text>
+
+  <!-- col 4 已关闭 -->
+  <rect x="694" y="70" width="210" height="474" rx="10" fill="#f8fafc" stroke="#e5e7eb"/>
+  <text x="708" y="94" font-size="13" font-weight="600" fill="#6b7280">已关闭</text>
+  <rect x="840" y="82" width="30" height="18" rx="9" fill="#e5e7eb"/>
+  <text x="855" y="95" font-size="11" fill="#6b7280" text-anchor="middle">2</text>
+  <rect x="708" y="106" width="182" height="54" rx="8" fill="#f9fafb" stroke="#e5e7eb"/>
+  <text x="718" y="124" font-size="12" fill="#9ca3af" font-weight="500" text-decoration="line-through">旧版导出功能</text>
+  <text x="718" y="144" font-size="10" fill="#9ca3af">陈晨 · 已取消</text>
+  <rect x="708" y="246" width="182" height="30" rx="6" fill="#eff6ff" stroke="#bfdbfe" stroke-dasharray="4 3"/>
+  <text x="799" y="265" font-size="11" fill="#1d4ed8" text-anchor="middle">＋ 添加</text>
+
+  <text x="20" y="546" font-size="11" fill="#9ca3af">卡片可拖拽跨列改状态；拖拽即时落库（TodoService.update status），撤销可回到原列；列宽自适应，溢出列内滚动</text>
+</svg>

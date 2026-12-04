@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" font-family="-apple-system,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif">
+  <rect width="920" height="560" fill="#ffffff"/>
+  <rect width="920" height="560" fill="none" stroke="#e5e7eb"/>
+
+  <!-- header -->
+  <rect x="0" y="0" width="920" height="56" fill="#fafafa"/>
+  <text x="20" y="35" font-size="16" font-weight="600" fill="#111827">待办中心</text>
+  <g font-size="13" font-weight="500">
+    <text x="172" y="34" fill="#6b7280">列表</text>
+    <text x="222" y="34" fill="#6b7280">看板</text>
+    <text x="252" y="34" fill="#6b7280">周</text>
+    <text x="282" y="34" fill="#6b7280">月</text>
+    <text x="322" y="34" fill="#6b7280">按人</text>
+    <rect x="356" y="16" width="56" height="26" rx="6" fill="#0ea5e9"/>
+    <text x="384" y="34" fill="#ffffff" text-anchor="middle">报表</text>
+  </g>
+
+  <!-- KPI cards -->
+  <g font-size="12">
+    <rect x="16" y="68" width="140" height="72" rx="10" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="30" y="90" fill="#6b7280">总任务</text><text x="30" y="126" font-size="22" font-weight="700" fill="#111827">47</text>
+    <rect x="166" y="68" width="140" height="72" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+    <text x="180" y="90" fill="#6b7280">待办</text><text x="180" y="126" font-size="22" font-weight="700" fill="#1d4ed8">18</text>
+    <rect x="316" y="68" width="140" height="72" rx="10" fill="#fffbeb" stroke="#fde68a"/>
+    <text x="330" y="90" fill="#6b7280">进行中</text><text x="330" y="126" font-size="22" font-weight="700" fill="#b45309">9</text>
+    <rect x="466" y="68" width="140" height="72" rx="10" fill="#f0fdf4" stroke="#bbf7d0"/>
+    <text x="480" y="90" fill="#6b7280">已完成</text><text x="480" y="126" font-size="22" font-weight="700" fill="#15803d">20</text>
+    <rect x="616" y="68" width="140" height="72" rx="10" fill="#fef2f2" stroke="#fecaca"/>
+    <text x="630" y="90" fill="#6b7280">已逾期</text><text x="630" y="126" font-size="22" font-weight="700" fill="#b91c1c">3</text>
+    <rect x="766" y="68" width="138" height="72" rx="10" fill="#fff7ed" stroke="#fed7aa"/>
+    <text x="780" y="90" fill="#6b7280">今日到期</text><text x="780" y="126" font-size="22" font-weight="700" fill="#c2410c">2</text>
+  </g>
+
+  <!-- chart 1: donut (status) -->
+  <rect x="16" y="152" width="200" height="180" rx="10" fill="#ffffff" stroke="#e5e7eb"/>
+  <text x="30" y="174" font-size="12" font-weight="600" fill="#111827">状态分布</text>
+  <g transform="translate(116,252)">
+    <circle r="52" fill="none" stroke="#dbeafe" stroke-width="22"/>
+    <path d="M0,-52 A52,52 0 1,1 -50.6,11.7" fill="none" stroke="#fde68a" stroke-width="22"/>
+    <path d="M-50.6,11.7 A52,52 0 1,1 0,-52" fill="none" stroke="#bbf7d0" stroke-width="22"/>
+  </g>
+  <g font-size="10" fill="#6b7280">
+    <rect x="30" y="300" width="10" height="10" fill="#dbeafe"/><text x="44" y="309">待办 18</text>
+    <rect x="92" y="300" width="10" height="10" fill="#fde68a"/><text x="106" y="309">进行中 9</text>
+    <rect x="30" y="318" width="10" height="10" fill="#bbf7d0"/><text x="44" y="327">完成 20</text>
+  </g>
+
+  <!-- chart 2: bar by project -->
+  <rect x="228" y="152" width="248" height="180" rx="10" fill="#ffffff" stroke="#e5e7eb"/>
+  <text x="242" y="174" font-size="12" font-weight="600" fill="#111827">按项目完成率</text>
+  <g font-size="10" fill="#6b7280">
+    <text x="242" y="196">支付中心</text><rect x="242" y="200" width="140" height="12" rx="3" fill="#e5e7eb"/><rect x="242" y="200" width="98" height="12" rx="3" fill="#4ade80"/><text x="388" y="210">70%</text>
+    <text x="242" y="222">数据平台</text><rect x="242" y="226" width="140" height="12" rx="3" fill="#e5e7eb"/><rect x="242" y="226" width="56" height="12" rx="3" fill="#4ade80"/><text x="388" y="236">40%</text>
+    <text x="242" y="248">运营</text><rect x="242" y="252" width="140" height="12" rx="3" fill="#e5e7eb"/><rect x="242" y="252" width="112" height="12" rx="3" fill="#4ade80"/><text x="388" y="262">80%</text>
+    <text x="242" y="274">设计</text><rect x="242" y="278" width="140" height="12" rx="3" fill="#e5e7eb"/><rect x="242" y="278" width="42" height="12" rx="3" fill="#4ade80"/><text x="388" y="288">30%</text>
+    <text x="242" y="300">基础设施</text><rect x="242" y="304" width="140" height="12" rx="3" fill="#e5e7eb"/><rect x="242" y="304" width="84" height="12" rx="3" fill="#4ade80"/><text x="388" y="314">60%</text>
+  </g>
+
+  <!-- chart 3: bar by person load -->
+  <rect x="488" y="152" width="208" height="180" rx="10" fill="#ffffff" stroke="#e5e7eb"/>
+  <text x="502" y="174" font-size="12" font-weight="600" fill="#111827">按人负载（待办+进行中）</text>
+  <g font-size="10" fill="#6b7280">
+    <text x="502" y="196">陈晨</text><rect x="502" y="200" width="160" height="12" rx="3" fill="#e5e7eb"/><rect x="502" y="200" width="144" height="12" rx="3" fill="#60a5fa"/><text x="668" y="210">16</text>
+    <text x="502" y="222">李娜</text><rect x="502" y="226" width="160" height="12" rx="3" fill="#e5e7eb"/><rect x="502" y="226" width="108" height="12" rx="3" fill="#60a5fa"/><text x="668" y="236">12</text>
+    <text x="502" y="248">王磊</text><rect x="502" y="252" width="160" height="12" rx="3" fill="#e5e7eb"/><rect x="502" y="252" width="108" height="12" rx="3" fill="#60a5fa"/><text x="668" y="262">12</text>
+    <text x="502" y="274">赵强</text><rect x="502" y="278" width="160" height="12" rx="3" fill="#e5e7eb"/><rect x="502" y="278" width="54" height="12" rx="3" fill="#60a5fa"/><text x="668" y="288">6</text>
+  </g>
+
+  <!-- chart 4: trend line -->
+  <rect x="716" y="152" width="188" height="180" rx="10" fill="#ffffff" stroke="#e5e7eb"/>
+  <text x="730" y="174" font-size="12" font-weight="600" fill="#111827">近14天趋势</text>
+  <g stroke="#e5e7eb" stroke-width="1">
+    <line x1="730" y1="192" x2="730" y2="312"/><line x1="730" y1="312" x2="890" y2="312"/>
+  </g>
+  <polyline points="734,296 750,288 766,290 782,272 798,276 814,258 830,262 846,240 862,246 878,224" fill="none" stroke="#60a5fa" stroke-width="2"/>
+  <polyline points="734,306 750,300 766,304 782,292 798,296 814,282 830,288 846,272 862,278 878,262" fill="none" stroke="#4ade80" stroke-width="2"/>
+  <g font-size="10" fill="#6b7280">
+    <rect x="738" y="196" width="10" height="10" fill="#60a5fa"/><text x="752" y="205">新建</text>
+    <rect x="794" y="196" width="10" height="10" fill="#4ade80"/><text x="808" y="205">完成</text>
+  </g>
+
+  <text x="16" y="352" font-size="11" fill="#9ca3af">时间粒度可切换：日 / 周 / 月；所有图表主题色随 DSH 浅深主题 token 自动适配</text>
+  <text x="16" y="372" font-size="11" fill="#9ca3af">更多图表：优先级分布（柱状）、到期热力图（日历）、逾期趋势（折线）、按时完成率（KPI）</text>
+</svg>

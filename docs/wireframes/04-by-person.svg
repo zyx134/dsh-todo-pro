@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" font-family="-apple-system,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif">
+  <rect width="920" height="560" fill="#ffffff"/>
+  <rect width="920" height="560" fill="none" stroke="#e5e7eb"/>
+
+  <!-- header -->
+  <rect x="0" y="0" width="920" height="56" fill="#fafafa"/>
+  <text x="20" y="35" font-size="16" font-weight="600" fill="#111827">待办中心</text>
+  <g font-size="13" font-weight="500">
+    <text x="172" y="34" fill="#6b7280">列表</text>
+    <text x="222" y="34" fill="#6b7280">看板</text>
+    <text x="252" y="34" fill="#6b7280">周</text>
+    <text x="282" y="34" fill="#6b7280">月</text>
+    <rect x="310" y="16" width="56" height="26" rx="6" fill="#0ea5e9"/>
+    <text x="338" y="34" fill="#ffffff" text-anchor="middle">按人</text>
+    <text x="386" y="34" fill="#6b7280">报表</text>
+  </g>
+  <rect x="800" y="14" width="104" height="28" rx="7" fill="#2563eb"/>
+  <text x="852" y="33" font-size="13" fill="#ffffff" text-anchor="middle">＋ 新增待办</text>
+
+  <text x="20" y="84" font-size="14" font-weight="600" fill="#111827">按需求人 · 负载视图</text>
+  <text x="120" y="84" font-size="12" fill="#9ca3af">（待办 + 进行中 为负载）</text>
+
+  <!-- column header -->
+  <g font-size="11" fill="#9ca3af">
+    <text x="76" y="110">需求人</text>
+    <text x="300" y="110">负载分布</text>
+    <text x="760" y="110">待办 / 进行中 / 完成</text>
+    <text x="862" y="110">逾期</text>
+  </g>
+
+  <!-- row 1 -->
+  <rect x="16" y="122" width="888" height="72" rx="8" fill="#ffffff" stroke="#e5e7eb"/>
+  <circle cx="52" cy="158" r="20" fill="#c7d2fe"/>
+  <text x="52" y="163" font-size="14" fill="#3730a3" text-anchor="middle">王</text>
+  <text x="84" y="156" font-size="13" font-weight="600" fill="#111827">王磊</text>
+  <text x="84" y="172" font-size="11" fill="#9ca3af">支付中心 / 后端</text>
+  <rect x="300" y="144" width="70" height="20" fill="#93c5fd"/><rect x="370" y="144" width="50" height="20" fill="#fcd34d"/>
+  <rect x="300" y="144" width="420" height="20" fill="none" stroke="#e5e7eb"/>
+  <text x="640" y="159" font-size="12" fill="#374151" text-anchor="middle">7 / 5 / 12</text>
+  <rect x="820" y="148" width="36" height="18" rx="9" fill="#fee2e2"/>
+  <text x="838" y="161" font-size="11" fill="#b91c1c" text-anchor="middle">2</text>
+
+  <!-- row 2 -->
+  <rect x="16" y="202" width="888" height="72" rx="8" fill="#ffffff" stroke="#e5e7eb"/>
+  <circle cx="52" cy="238" r="20" fill="#fbcfe8"/>
+  <text x="52" y="243" font-size="14" fill="#9d174d" text-anchor="middle">李</text>
+  <text x="84" y="236" font-size="13" font-weight="600" fill="#111827">李娜</text>
+  <text x="84" y="252" font-size="11" fill="#9ca3af">运营 / 内容</text>
+  <rect x="300" y="224" width="90" height="20" fill="#93c5fd"/><rect x="390" y="224" width="30" height="20" fill="#fcd34d"/>
+  <rect x="300" y="224" width="420" height="20" fill="none" stroke="#e5e7eb"/>
+  <text x="640" y="239" font-size="12" fill="#374151" text-anchor="middle">9 / 3 / 8</text>
+  <rect x="820" y="228" width="36" height="18" rx="9" fill="#fee2e2"/>
+  <text x="838" y="241" font-size="11" fill="#b91c1c" text-anchor="middle">1</text>
+
+  <!-- row 3 -->
+  <rect x="16" y="282" width="888" height="72" rx="8" fill="#ffffff" stroke="#e5e7eb"/>
+  <circle cx="52" cy="318" r="20" fill="#bbf7d0"/>
+  <text x="52" y="323" font-size="14" fill="#166534" text-anchor="middle">赵</text>
+  <text x="84" y="316" font-size="13" font-weight="600" fill="#111827">赵强</text>
+  <text x="84" y="332" font-size="11" fill="#9ca3af">数据 / 算法</text>
+  <rect x="300" y="304" width="40" height="20" fill="#93c5fd"/><rect x="340" y="304" width="20" height="20" fill="#fcd34d"/>
+  <rect x="300" y="304" width="420" height="20" fill="none" stroke="#e5e7eb"/>
+  <text x="640" y="319" font-size="12" fill="#374151" text-anchor="middle">4 / 2 / 15</text>
+  <rect x="820" y="308" width="36" height="18" rx="9" fill="#e5e7eb"/>
+  <text x="838" y="321" font-size="11" fill="#9ca3af" text-anchor="middle">0</text>
+
+  <!-- row 4 -->
+  <rect x="16" y="362" width="888" height="72" rx="8" fill="#ffffff" stroke="#e5e7eb"/>
+  <circle cx="52" cy="398" r="20" fill="#fde68a"/>
+  <text x="52" y="403" font-size="14" fill="#92400e" text-anchor="middle">陈</text>
+  <text x="84" y="396" font-size="13" font-weight="600" fill="#111827">陈晨</text>
+  <text x="84" y="412" font-size="11" fill="#9ca3af">设计 / UI</text>
+  <rect x="300" y="384" width="120" height="20" fill="#93c5fd"/><rect x="420" y="384" width="40" height="20" fill="#fcd34d"/>
+  <rect x="300" y="384" width="420" height="20" fill="none" stroke="#e5e7eb"/>
+  <text x="640" y="399" font-size="12" fill="#374151" text-anchor="middle">12 / 4 / 6</text>
+  <rect x="820" y="388" width="36" height="18" rx="9" fill="#fee2e2"/>
+  <text x="838" y="401" font-size="11" fill="#b91c1c" text-anchor="middle">3</text>
+
+  <!-- legend -->
+  <g font-size="11" fill="#6b7280">
+    <rect x="300" y="456" width="16" height="12" fill="#93c5fd"/><text x="322" y="466">待办</text>
+    <rect x="370" y="456" width="16" height="12" fill="#fcd34d"/><text x="392" y="466">进行中</text>
+    <text x="300" y="486" font-size="10" fill="#9ca3af">绿=完成不计入负载；横向条长度=任务数，用于负载均衡与排期</text>
+  </g>
+</svg>

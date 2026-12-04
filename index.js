@@ -55,7 +55,7 @@ const ENTITY_KINDS = ['projects', 'requesters', 'assignees']
 const TABLES = ['todos', 'projects', 'requesters', 'assignees', 'subtasks', 'relations', 'history', 'settings']
 
 /** Build tag of the host half, echoed by `state` so a stale module is visible. */
-const HOST_BUILD = 'h104'
+const HOST_BUILD = 'h105'
 
 /** Newest history entries kept per todo. */
 const HISTORY_LIMIT = 100
@@ -361,7 +361,7 @@ export async function apply(ctx) {
 
 
 
-  // Last `/todo` listing per session, so `/todo 2` can address a row by number
+  // Last `/todos` listing per session, so `/todos 2` can address a row by number
   // instead of a hex id. Declared once here because both the resolver and the
   // command handler read and write it.
   const lastListing = new Map()
@@ -1092,7 +1092,7 @@ export async function apply(ctx) {
       files.length > 0 ? `关联文件：${files.map(path => `@${path}`).join(' ')}` : null,
       `这是一次执行任务，不一定能一次做完；做到哪算哪，把进展和结果都记下来。`,
       `完成后：调用 todo 工具的 done 动作，传入 id=${todo.id} 和 summary 参数（执行摘要必须走 summary 参数，不要写进 notes/备注）；`,
-      `最后提醒用户：在对话里输入 \`/todo\` 会列出待办，再回复序号即可完成（或直接输入 \`/todo done\`）。`,
+      `最后提醒用户：在对话里输入 \`/todos\` 会列出待办，再回复序号即可完成（或直接输入 \`/todos done\`）。`,
     ].filter(line => typeof line === 'string' && line.length > 0)
     const children = [...subtasks.entries()]
       .map(([, subtask]) => subtask)
@@ -2153,36 +2153,6 @@ export async function apply(ctx) {
       case 'dispatch':
         return dispatch(payload)
 
-      /**
-       * Keep one todo as a todo: write it, keep its reminder in step, and record
-       * the change. No Session and no Agent are involved — filing a task is the
-       * panel's own job.
-       */
-      case 'file': {
-        const todo = requireTodo(payload?.id)
-        // Filing starts the task, so it moves to in progress like a dispatch
-        // does — only without a Session or an Agent.
-        const next = await syncReminder({
-          ...todo,
-          status: 'doing',
-          updatedAt: now(),
-        })
-        await todos.put(next.id, next)
-        await recordHistory(next.id, 'update', '创建待办并置为进行中', {
-          kind: 'update',
-          changes: diffChanges(todo, next),
-        })
-        // The reminder is the task's own automation; report whether it already
-        // existed so the panel never claims it created a second one.
-        return {
-          todo: shapeOf(next),
-          sessionId: null,
-          reminder: next.reminderScheduleId ?? null,
-          reminderExisted: todo.reminderScheduleId === next.reminderScheduleId
-            && typeof todo.reminderScheduleId === 'string'
-            && todo.reminderScheduleId !== '',
-        }
-      }
 
       case 'dispatch.preview': {
         const todo = requireTodo(payload?.id)
@@ -2246,7 +2216,7 @@ export async function apply(ctx) {
       'Use `add` to record a task before doing substantive work, `list` to see open work,',
       '`update` to change fields, `done` to complete, and `move` to advance status.',
       'A task reaches `in_review` when you finish it; only a human confirms `done`.',
-      'When you finish, tell the user that `/todo` lists open items and a reply of its number completes one.',
+      'When you finish, tell the user that `/todos` lists open items and a reply of its number completes one.',
     ].join(' '),
     parameters: {
       type: 'object',
@@ -2430,10 +2400,10 @@ export async function apply(ctx) {
     return registry === undefined ? [] : registry.list()
   }
 
-  // ---- Chat command: /todo -------------------------------------------------
+  // ---- Chat command: /todos -------------------------------------------------
 
   /**
-   * Resolve one todo from user text typed after `/todo`. Accepts a full id, a
+   * Resolve one todo from user text typed after `/todos`. Accepts a full id, a
    * unique id prefix of four or more characters, or an exact title.
    * @param text - raw token from the command line.
    * @returns the matching todo, or the reason it could not be resolved.
@@ -2499,7 +2469,7 @@ export async function apply(ctx) {
   }
 
   const command = {
-    name: 'todo',
+    name: 'todos',
     description: '完成 / 开始 / 验收 / 新增待办事项（Complete, start, review, or add a todo item）',
     input: { hint: '直接回车＝列出并完成 · 或输入序号、标题、id' },
     async handler(invocation) {
@@ -2522,13 +2492,13 @@ export async function apply(ctx) {
           return {
             kind: 'success',
             text: [
-              `未完成 ${open.length} 条（回复序号即可，如 \`/todo done 1\`）：`,
+              `未完成 ${open.length} 条（回复序号即可，如 \`/todos done 1\`）：`,
               ...open.map((todo, index) => commandLine(todo, index + 1)),
             ].join('\n'),
           }
         }
 
-        // Bare `/todo`, or a listing verb.
+        // Bare `/todos`, or a listing verb.
         if (verb === '' || verb === 'list' || verb === 'ls' || verb === '列表' || verb === '查看') {
           return listOpen()
         }
@@ -2571,7 +2541,7 @@ export async function apply(ctx) {
         }
 
         if (verb === 'add' || verb === '新增') {
-          if (rest === '') return { kind: 'error', text: '用法：`/todo add <任务目标>`' }
+          if (rest === '') return { kind: 'error', text: '用法：`/todos add <任务目标>`' }
           const record = await normalizeDraft({ title: rest, status: 'todo', priority: DEFAULT_PRIORITY })
           const stored = await syncReminder(record)
           await todos.put(stored.id, stored)
@@ -2590,10 +2560,10 @@ export async function apply(ctx) {
           kind: 'error',
           text: [
             '用法：',
-            '`/todo` 列出（之后可用序号）',
-            '`/todo 1` 完成第 1 条',
-            '`/todo done` 完成唯一待验收项',
-            '`/todo add <标题>` 新增',
+            '`/todos` 列出（之后可用序号）',
+            '`/todos 1` 完成第 1 条',
+            '`/todos done` 完成唯一待验收项',
+            '`/todos add <标题>` 新增',
           ].join('\n'),
         }
       } catch (error) {
@@ -2609,9 +2579,9 @@ export async function apply(ctx) {
    * @returns the reply text.
    */
   function describeMiss(code, target) {
-    if (code === 'missing-target') return '请给出任务 id 或标题，例如 `/todo done 3c8444f3`。'
+    if (code === 'missing-target') return '请给出任务 id 或标题，例如 `/todos done 3c8444f3`。'
     if (code === 'ambiguous') return `「${target}」匹配到多条任务，请用更长的 id 前缀或完整标题。`
-    return `没找到「${target}」。用 \`/todo list\` 查看当前任务。`
+    return `没找到「${target}」。用 \`/todos list\` 查看当前任务。`
   }
 
   // `commands` may load after this plugin, so wait for it instead of probing
@@ -2619,7 +2589,7 @@ export async function apply(ctx) {
   // order.
   ctx.inject(['commands'], commandCtx => commandCtx.effect(
     () => commandCtx.commands.register(command),
-    'dsh-todo.todo-command',
+    'dsh-todo-manager.todo-command',
   ))
 
   // The schedule service may arrive by injection or simply be resolvable. A

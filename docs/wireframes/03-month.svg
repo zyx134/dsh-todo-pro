@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" font-family="-apple-system,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif">
+  <rect width="920" height="560" fill="#ffffff"/>
+  <rect width="920" height="560" fill="none" stroke="#e5e7eb"/>
+
+  <!-- header -->
+  <rect x="0" y="0" width="920" height="56" fill="#fafafa"/>
+  <text x="20" y="35" font-size="16" font-weight="600" fill="#111827">待办中心</text>
+  <g font-size="13" font-weight="500">
+    <text x="172" y="34" fill="#6b7280">列表</text>
+    <text x="222" y="34" fill="#6b7280">看板</text>
+    <text x="252" y="34" fill="#6b7280">周</text>
+    <rect x="280" y="16" width="40" height="26" rx="6" fill="#0ea5e9"/>
+    <text x="300" y="34" fill="#ffffff" text-anchor="middle">月</text>
+    <text x="332" y="34" fill="#6b7280">按人</text>
+    <text x="376" y="34" fill="#6b7280">报表</text>
+  </g>
+  <rect x="800" y="14" width="104" height="28" rx="7" fill="#2563eb"/>
+  <text x="852" y="33" font-size="13" fill="#ffffff" text-anchor="middle">＋ 新增待办</text>
+
+  <!-- month nav -->
+  <text x="20" y="84" font-size="14" font-weight="600" fill="#111827">2026年12月</text>
+  <text x="110" y="84" font-size="12" fill="#6b7280">‹ ›</text>
+
+  <!-- weekday header -->
+  <g font-size="11" fill="#9ca3af" text-anchor="middle">
+    <text x="70" y="106">一</text>
+    <text x="150" y="106">二</text>
+    <text x="230" y="106">三</text>
+    <text x="310" y="106">四</text>
+    <text x="390" y="106">五</text>
+    <text x="470" y="106">六</text>
+    <text x="550" y="106">日</text>
+  </g>
+
+  <!-- calendar grid (left, 5 rows) -->
+  <g>
+    <!-- row 1 -->
+    <rect x="30" y="116" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="40" y="132" font-size="11" fill="#9ca3af">30</text>
+    <rect x="30" y="196" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="40" y="212" font-size="11" fill="#9ca3af">7</text>
+    <rect x="30" y="276" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="40" y="292" font-size="11" fill="#9ca3af">14</text>
+    <rect x="30" y="356" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="40" y="372" font-size="11" fill="#9ca3af">21</text>
+    <rect x="30" y="436" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="40" y="452" font-size="11" fill="#9ca3af">28</text>
+
+    <!-- col 2 -->
+    <rect x="110" y="116" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="120" y="132" font-size="11" fill="#9ca3af">1</text>
+    <circle cx="128" cy="146" r="3" fill="#f59e0b"/><circle cx="136" cy="146" r="3" fill="#f59e0b"/>
+    <rect x="110" y="196" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="120" y="212" font-size="11" fill="#9ca3af">8</text>
+    <rect x="110" y="276" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="120" y="292" font-size="11" fill="#9ca3af">15</text>
+    <circle cx="128" cy="306" r="3" fill="#ef4444"/><circle cx="136" cy="306" r="3" fill="#60a5fa"/>
+    <rect x="110" y="356" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="120" y="372" font-size="11" fill="#9ca3af">22</text>
+    <rect x="110" y="436" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="120" y="452" font-size="11" fill="#9ca3af">29</text>
+
+    <!-- col 3 (today) -->
+    <rect x="190" y="116" width="80" height="66" rx="6" fill="#e0f2fe" stroke="#0ea5e9"/>
+    <text x="200" y="132" font-size="11" font-weight="600" fill="#0284c7">2</text>
+    <circle cx="208" cy="146" r="3" fill="#f59e0b"/><circle cx="216" cy="146" r="3" fill="#60a5fa"/><circle cx="224" cy="146" r="3" fill="#ef4444"/>
+    <rect x="190" y="196" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="200" y="212" font-size="11" fill="#9ca3af">9</text>
+    <rect x="190" y="276" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="200" y="292" font-size="11" fill="#9ca3af">16</text>
+    <circle cx="208" cy="306" r="3" fill="#60a5fa"/>
+    <rect x="190" y="356" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="200" y="372" font-size="11" fill="#9ca3af">23</text>
+    <rect x="190" y="436" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="200" y="452" font-size="11" fill="#9ca3af">30</text>
+
+    <!-- col 4 -->
+    <rect x="270" y="116" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="280" y="132" font-size="11" fill="#9ca3af">3</text>
+    <circle cx="288" cy="146" r="3" fill="#60a5fa"/><circle cx="296" cy="146" r="3" fill="#4ade80"/>
+    <rect x="270" y="196" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="280" y="212" font-size="11" fill="#9ca3af">10</text>
+    <circle cx="288" cy="226" r="3" fill="#ef4444"/>
+    <rect x="270" y="276" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="280" y="292" font-size="11" fill="#9ca3af">17</text>
+    <rect x="270" y="356" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="280" y="372" font-size="11" fill="#9ca3af">24</text>
+    <rect x="270" y="436" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="280" y="452" font-size="11" fill="#9ca3af">31</text>
+
+    <!-- col 5 -->
+    <rect x="350" y="116" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="360" y="132" font-size="11" fill="#9ca3af">4</text>
+    <circle cx="368" cy="146" r="3" fill="#4ade80"/><circle cx="376" cy="146" r="3" fill="#f59e0b"/>
+    <rect x="350" y="196" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="360" y="212" font-size="11" fill="#9ca3af">11</text>
+    <circle cx="368" cy="226" r="3" fill="#60a5fa"/><circle cx="376" cy="226" r="3" fill="#ef4444"/><circle cx="384" cy="226" r="3" fill="#4ade80"/>
+    <rect x="350" y="276" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="360" y="292" font-size="11" fill="#9ca3af">18</text>
+    <circle cx="368" cy="306" r="3" fill="#60a5fa"/>
+    <rect x="350" y="356" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="360" y="372" font-size="11" fill="#9ca3af">25</text>
+    <rect x="350" y="436" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="360" y="452" font-size="11" fill="#9ca3af">1月</text>
+
+    <!-- col 6 -->
+    <rect x="430" y="116" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="440" y="132" font-size="11" fill="#9ca3af">5</text>
+    <circle cx="448" cy="146" r="3" fill="#f59e0b"/>
+    <rect x="430" y="196" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="440" y="212" font-size="11" fill="#9ca3af">12</text>
+    <circle cx="448" cy="226" r="3" fill="#60a5fa"/><circle cx="456" cy="226" r="3" fill="#4ade80"/>
+    <rect x="430" y="276" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="440" y="292" font-size="11" fill="#9ca3af">19</text>
+    <rect x="430" y="356" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="440" y="372" font-size="11" fill="#9ca3af">26</text>
+    <rect x="430" y="436" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="440" y="452" font-size="11" fill="#9ca3af">2月</text>
+
+    <!-- col 7 -->
+    <rect x="510" y="116" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="520" y="132" font-size="11" fill="#9ca3af">6</text>
+    <rect x="510" y="196" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="520" y="212" font-size="11" fill="#9ca3af">13</text>
+    <circle cx="528" cy="226" r="3" fill="#60a5fa"/>
+    <rect x="510" y="276" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="520" y="292" font-size="11" fill="#9ca3af">20</text>
+    <circle cx="528" cy="306" r="3" fill="#ef4444"/><circle cx="536" cy="306" r="3" fill="#60a5fa"/>
+    <rect x="510" y="356" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="520" y="372" font-size="11" fill="#9ca3af">27</text>
+    <rect x="510" y="436" width="80" height="66" rx="6" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="520" y="452" font-size="11" fill="#9ca3af">3月</text>
+  </g>
+
+  <!-- legend -->
+  <g font-size="10" fill="#6b7280">
+    <circle cx="640" cy="130" r="3" fill="#ef4444"/><text x="648" y="133">逾期</text>
+    <circle cx="690" cy="130" r="3" fill="#f59e0b"/><text x="698" y="133">今日到期</text>
+    <circle cx="756" cy="130" r="3" fill="#60a5fa"/><text x="764" y="133">待办</text>
+    <circle cx="800" cy="130" r="3" fill="#4ade80"/><text x="808" y="133">完成</text>
+  </g>
+
+  <!-- right panel: selected day tasks -->
+  <rect x="626" y="150" width="276" height="386" rx="10" fill="#fafafa" stroke="#e5e7eb"/>
+  <text x="644" y="176" font-size="13" font-weight="600" fill="#111827">12月2日（周三）</text>
+  <text x="644" y="196" font-size="11" fill="#9ca3af">3 项待办 · 1 项逾期</text>
+  <g font-size="12">
+    <rect x="642" y="210" width="244" height="44" rx="6" fill="#fef2f2" stroke="#fecaca"/>
+    <text x="652" y="228" fill="#111827">Q4 复盘报告</text>
+    <text x="652" y="244" font-size="10" fill="#b91c1c">已逾期 · 李娜</text>
+    <rect x="642" y="262" width="244" height="44" rx="6" fill="#ffffff" stroke="#e5e7eb"/>
+    <text x="652" y="280" fill="#111827">数据看板指标对齐</text>
+    <text x="652" y="296" font-size="10" fill="#6b7280">今日到期 · 赵强</text>
+    <rect x="642" y="314" width="244" height="44" rx="6" fill="#ffffff" stroke="#e5e7eb"/>
+    <text x="652" y="332" fill="#111827">需求评审</text>
+    <text x="652" y="348" font-size="10" fill="#6b7280">今日到期 · 王磊</text>
+  </g>
+  <rect x="642" y="376" width="244" height="28" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="764" y="394" font-size="12" fill="#1d4ed8" text-anchor="middle">＋ 在此日新增</text>
+</svg>

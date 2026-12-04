@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" font-family="-apple-system,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif">
+  <rect width="920" height="560" fill="#ffffff"/>
+
+  <!-- column backgrounds -->
+  <rect x="20" y="20" width="250" height="520" rx="12" fill="#f0f9ff" stroke="#bae6fd"/>
+  <rect x="335" y="20" width="250" height="520" rx="12" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <rect x="650" y="20" width="250" height="520" rx="12" fill="#f0fdf4" stroke="#bbf7d0"/>
+
+  <!-- column titles -->
+  <text x="145" y="48" font-size="14" font-weight="700" fill="#0369a1" text-anchor="middle">客户端（Web UI）</text>
+  <text x="460" y="48" font-size="14" font-weight="700" fill="#5b21b6" text-anchor="middle">宿主（Host）</text>
+  <text x="775" y="48" font-size="14" font-weight="700" fill="#15803d" text-anchor="middle">持久化 / 定时</text>
+
+  <!-- client nodes -->
+  <rect x="55" y="80" width="180" height="60" rx="8" fill="#ffffff" stroke="#38bdf8"/>
+  <text x="145" y="105" font-size="12" font-weight="600" fill="#0c4a6e" text-anchor="middle">待办设置页</text>
+  <text x="145" y="124" font-size="10" fill="#075985" text-anchor="middle">settings.section · 各视图/报表</text>
+
+  <rect x="55" y="160" width="180" height="60" rx="8" fill="#ffffff" stroke="#38bdf8"/>
+  <text x="145" y="185" font-size="12" font-weight="600" fill="#0c4a6e" text-anchor="middle">快捷新增入口</text>
+  <text x="145" y="204" font-size="10" fill="#075985" text-anchor="middle">composer.dock · 快速录入</text>
+
+  <!-- host nodes -->
+  <rect x="365" y="70" width="190" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+  <text x="460" y="93" font-size="12" font-weight="600" fill="#4c1d95" text-anchor="middle">TodoService</text>
+  <text x="460" y="112" font-size="10" fill="#6d28d9" text-anchor="middle">CRUD + 聚合 + 校验</text>
+
+  <rect x="365" y="150" width="190" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+  <text x="460" y="173" font-size="12" font-weight="600" fill="#4c1d95" text-anchor="middle">HTTP JSON 路由</text>
+  <text x="460" y="192" font-size="10" fill="#6d28d9" text-anchor="middle">/todo/* · 浏览器信任闸门</text>
+
+  <rect x="365" y="230" width="190" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+  <text x="460" y="253" font-size="12" font-weight="600" fill="#4c1d95" text-anchor="middle">todo 工具</text>
+  <text x="460" y="272" font-size="10" fill="#6d28d9" text-anchor="middle">Agent 可读写同一份数据</text>
+
+  <rect x="365" y="310" width="190" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+  <text x="460" y="333" font-size="12" font-weight="600" fill="#4c1d95" text-anchor="middle">提醒联动器</text>
+  <text x="460" y="352" font-size="10" fill="#6d28d9" text-anchor="middle">建/改/删/完成 → 提醒增改删</text>
+
+  <!-- storage/schedule nodes -->
+  <rect x="685" y="80" width="180" height="60" rx="8" fill="#ffffff" stroke="#4ade80"/>
+  <text x="775" y="103" font-size="12" font-weight="600" fill="#14532d" text-anchor="middle">StorageDomain</text>
+  <text x="775" y="122" font-size="10" fill="#166534" text-anchor="middle">todo 领域 · todos 表 · 落盘</text>
+
+  <rect x="685" y="170" width="180" height="60" rx="8" fill="#ffffff" stroke="#4ade80"/>
+  <text x="775" y="193" font-size="12" font-weight="600" fill="#14532d" text-anchor="middle">Schedule</text>
+  <text x="775" y="212" font-size="10" fill="#166534" text-anchor="middle">到期定时 · 重启自愈</text>
+
+  <!-- arrows -->
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <!-- client -> host -->
+  <line x1="235" y1="110" x2="363" y2="98" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="290" y="88" font-size="9" fill="#64748b">fetch /todo/*</text>
+  <line x1="235" y1="190" x2="363" y2="178" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- tool <-> service -->
+  <line x1="460" y1="286" x2="460" y2="366" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="470" y="330" font-size="9" fill="#64748b">同方法调用</text>
+  <line x1="375" y1="126" x2="375" y2="98" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- service -> storage -->
+  <line x1="555" y1="98" x2="683" y2="105" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="600" y="90" font-size="9" fill="#64748b">put/get/delete</text>
+
+  <!-- service -> schedule -->
+  <line x1="555" y1="330" x2="683" y2="196" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="650" y="270" font-size="9" fill="#64748b">create/edit/delete</text>
+
+  <!-- storage -> ui refresh -->
+  <path d="M685,140 C600,140 590,470 245,470" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <text x="430" y="486" font-size="9" fill="#94a3b8">domain/changed → 刷新列表/角标</text>
+
+  <!-- schedule -> session delivery -->
+  <path d="M685,215 C610,215 600,520 245,520" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <text x="410" y="536" font-size="9" fill="#94a3b8">到点投递『任务X已到期』到会话</text>
+
+  <text x="460" y="558" font-size="10" fill="#9ca3af" text-anchor="middle">客户端 ⇄ 宿主 经 webServer HTTP JSON；Agent ⇄ 宿主 经 todo 工具；双端共享同一份 StorageDomain 数据</text>
+</svg>

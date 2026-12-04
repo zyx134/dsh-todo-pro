@@ -83,7 +83,7 @@ window.__ModuleLoader__.load({
       '全部项目': 'All projects', '全部需求人': 'All requesters', '全部负责人': 'All owners', '全部优先级': 'All priorities',
       '＋ 新增待办事项': '+ New item',
       '管理项目名称与默认工作区': 'Manage project names and default workspaces', '项目设置': 'Project settings',
-      '聊天命令': 'Chat commands', '在对话里输入 /todo 完成 验收 新增': 'Use /todo in the chat to complete, review, or add items',
+      '聊天命令': 'Chat commands', '在对话里输入 /todos 完成 验收 新增': 'Use /todos in the chat to complete, review, or add items',
       '聊天命令已复制到剪贴板': 'Chat commands copied to the clipboard',
       '默认目录（不指定工作区）': 'Default directory (no workspace)',
       '空': 'empty', '（聊天命令）': ' (via chat)',
@@ -122,7 +122,7 @@ window.__ModuleLoader__.load({
       '没有符合条件的待办事项': 'No items match', '没有设置起止时间的待办事项': 'No items have dates',
       '没有可统计的负责人': 'No owners to chart', '没有可统计的项目': 'No projects to chart',
       '还没有项目数据': 'No project data', '还没有负责人数据': 'No owner data',
-      '没有未完成任务': 'No open tasks', '已逾期': 'Overdue',
+      '没有未完成任务': 'No open tasks',
       '创建「{title}」': 'Created "{title}"', '从回收站恢复「{title}」': 'Restored "{title}"',
       '移入回收站「{title}」': 'Moved "{title}" to the recycle bin',
       '派发到会话 {id}': 'Dispatched to session {id}',
@@ -131,7 +131,7 @@ window.__ModuleLoader__.load({
       '开始时间': 'Start', '截止时间': 'Due', '关联文件': 'Files', '优先级': 'Priority',
       '复用已有会话': 'Reuse a session',
       '（运行中）': ' (running)',
-      '未指派': 'Unassigned', '或输入新负责人名字': 'or type a new owner name',
+      '或输入新负责人名字': 'or type a new owner name',
       '我': 'Me', '需求 {name}': 'from {name}', '负责 {name}': 'owner {name}',
       '复制': 'Copy', '复制为一条新待办': 'Duplicate as a new item',
       '已复制「{title}」': 'Duplicated "{title}"',
@@ -158,7 +158,6 @@ window.__ModuleLoader__.load({
       '筛选中：{what}': 'Filtered: {what}',
       '清除筛选': 'Clear filter', '客户端构建标记（用于确认是否加载了最新版本）': 'Client build tag',
       '重新打开（回到待办）': 'Reopen', '标记为已完成': 'Mark as done',
-      '需求 {name}': 'from {name}', '负责 {name}': 'owner {name}',
       '子任务 {done}/{total}': 'subtasks {done}/{total}',
       '未排期': 'Unscheduled', '已逾期 · {day}': 'Overdue · {day}', '今日到期 · {day}': 'Due today · {day}',
       '没有符合条件的待办事项，点右上「＋ 新增待办事项」开始。':
@@ -167,27 +166,26 @@ window.__ModuleLoader__.load({
       '任务目标 *': 'Goal *', '一句话描述要完成的事': 'One line describing the outcome',
       '所属项目': 'Project', '选择或输入新项目': 'Pick or type a new project',
       '需求人': 'Requester', '选择或输入新需求人': 'Pick or type a new requester',
-      '负责人': 'Owner', '选择或输入新负责人': 'Pick or type a new owner',
-      '优先级': 'Priority', '开始时间': 'Start', '未设置': 'Not set',
+      '选择或输入新负责人': 'Pick or type a new owner',
+      '未设置': 'Not set',
       '截止时间（到期提醒）': 'Due (drives the reminder)',
       '标签（逗号分隔）': 'Tags (comma separated)', '发布, 文档': 'release, docs', '备注': 'Notes',
       '保存': 'Save', '保存修改': 'Save changes', '回收站': 'Recycle bin',
-      '关闭': 'Close', '完成': 'Done',
+      '关闭': 'Close',
       '变更历史：{title}': 'History: {title}', '开始执行：{title}': 'Start: {title}',
       '开始执行': 'Start',
-      '修改方式': 'Finish as', '立即执行': 'Run now', '仅创建待办': 'File only',
+      '未排期（无截止）': 'Unscheduled (no due date)',
+      '全部截止': 'Any due date', '按截止时间筛选': 'Filter by due date',
+      '未设置截止': 'No due date', '占未完成': 'of open work',
+      '这些待办没有到期提醒，补上截止时间后会自动创建自动化任务。':
+        'These have no reminder; setting a due date creates the automation.',
+      '未排期统计': 'Unscheduled summary',
+      '该待办已配置到期提醒，执行前会自动同步。': 'This task has a reminder; it is synced before the run.',
+      '该待办未设置截止时间，因此没有自动化提醒。': 'This task has no due date, so there is no reminder.',
       '派发中…': 'Dispatching…', '已派发': 'Dispatched',
-      '已保存为待办「{title}」，未执行': 'Saved "{title}" as a todo, not run',
-      '将把「{title}」置为进行中，不创建会话、不调用 AI。': 'Sets "{title}" in progress; no session, no agent.',
-      '自动化任务已存在，会沿用原来的到期提醒。': 'The automation already exists and its reminder is reused.',
-      '未设置到期时间时不会创建自动化任务。': 'No automation is created without a due date.',
-      '「{title}」已置为进行中': '"{title}" is now in progress',
-      '，沿用已有的自动化任务': ', reusing the existing automation',
-      '，已创建自动化任务': ', automation created',
       '待办事项': 'Todo items',
       '默认目录': 'default directory',
-      '从回收站恢复「{title}」': 'Restored "{title}" from the recycle bin',
-      '标题': 'Title', '状态': 'Status', '标签': 'Tags', '关联文件': 'Files',
+      '标题': 'Title', '状态': 'Status', '标签': 'Tags',
     }
 
     /**
@@ -271,7 +269,7 @@ window.__ModuleLoader__.load({
      * Build tag of the client bundle. It is rendered in the panel so a stale
      * browser module is visible at a glance instead of being guessed at.
      */
-    const BUILD = 'b65'
+    const BUILD = 'b67'
     const STATUS_TONE = {
       todo: 'idle',
       doing: 'warn',
@@ -780,6 +778,7 @@ window.__ModuleLoader__.load({
     function filterLabel(filter) {
       const parts = []
       if (filter.due === 'overdue') parts.push(T('已逾期'))
+      if (filter.due === 'unscheduled') parts.push(T('未排期'))
       else if (filter.due === 'today') parts.push(T('今日到期'))
       else if (filter.status === 'all') parts.push(T('全部'))
       else if (filter.status === 'open') parts.push(T('未完成'))
@@ -966,6 +965,15 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Whether a todo carries a due date.
+     * @param todo - one todo record.
+     * @returns true when `endAt` names an instant.
+     */
+    function hasDueDate(todo) {
+      return typeof todo?.endAt === 'string' && todo.endAt !== ''
+    }
+
+    /**
      * Size a textarea to its content, so a long prompt is fully readable
      * instead of scrolling inside a fixed box.
      * @param node - the textarea element.
@@ -1124,23 +1132,6 @@ window.__ModuleLoader__.load({
           }, T('依据：{reasons}', { reasons: suggestion.reasons.join(' · ') }))),
 
         h('div', null,
-          h('div', { style: css.label }, T('修改方式')),
-          h(Segmented, null,
-            h(ModeButton, {
-              active: (state.action ?? 'execute') === 'execute',
-              label: T('立即执行'),
-              disabled: false,
-              onClick: () => setState({ ...state, action: 'execute' }),
-            }),
-            h(ModeButton, {
-              active: state.action === 'file',
-              label: T('仅创建待办'),
-              disabled: false,
-              onClick: () => setState({ ...state, action: 'file' }),
-            }))),
-
-        // The session only matters when the task is actually run.
-        (state.action ?? 'execute') === 'execute' && h('div', null,
           h('div', { style: css.label }, T('执行会话')),
           h(Segmented, null,
             h(ModeButton, {
@@ -1238,9 +1229,7 @@ window.__ModuleLoader__.load({
               })))),
 
 
-        // Filing touches nothing but the status and the task's own automation,
-        // so the prompt box is only shown when the task will actually be run.
-        (state.action ?? 'execute') === 'execute' && h('div', null,
+        h('div', null,
           h('div', { style: css.label }, T('提示词（可编辑）')),
           promptPending && h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, T('加载中…')),
           h('textarea', {
@@ -1264,10 +1253,7 @@ window.__ModuleLoader__.load({
               growPrompt(promptRef.current)
             },
           })),
-
-        // Filing reports what it will do, including whether the automation
-        // already exists, so nothing is created twice by surprise.
-        state.action === 'file' && h('div', {
+        h('div', {
           style: {
             fontSize: 11,
             color: 'var(--dsw-alias-label-secondary)',
@@ -1277,10 +1263,11 @@ window.__ModuleLoader__.load({
             background: 'var(--dsw-alias-bg-layer-2)',
           },
         },
-          h('div', null, T('将把「{title}」置为进行中，不创建会话、不调用 AI。', { title: state.todo.title })),
-          h('div', null, state.reminderExisted === true
-            ? T('自动化任务已存在，会沿用原来的到期提醒。')
-            : T('未设置到期时间时不会创建自动化任务。'))))
+          // The task's own automation is worth stating before it is run: a task
+          // without a due date never got one.
+          h('div', null, hasDueDate(state.todo)
+            ? T('该待办已配置到期提醒，执行前会自动同步。')
+            : T('该待办未设置截止时间，因此没有自动化提醒。'))))
     }
 
     /** One selectable mode button of the dispatch form. */
@@ -2659,6 +2646,10 @@ window.__ModuleLoader__.load({
             if (todo.status === 'done' || todo.status === 'closed') return false
             if (typeof todo.endAt !== 'string' || todo.endAt.slice(0, 10) >= today) return false
           }
+          if (filter.due === 'unscheduled') {
+            if (todo.status === 'done' || todo.status === 'closed') return false
+            if (hasDueDate(todo)) return false
+          }
           if (filter.due === 'today') {
             if (todo.status === 'done' || todo.status === 'closed') return false
             if (typeof todo.endAt !== 'string' || todo.endAt.slice(0, 10) !== today) return false
@@ -2716,6 +2707,9 @@ window.__ModuleLoader__.load({
           done: todos.filter(todo => todo.status === 'done').length,
           overdue: open.filter(todo => typeof todo.endAt === 'string' && todo.endAt.slice(0, 10) < today).length,
           dueToday: open.filter(todo => typeof todo.endAt === 'string' && todo.endAt.slice(0, 10) === today).length,
+          // Open work with no due date never gets an automation, so it needs its
+          // own number instead of hiding inside the total.
+          unscheduled: open.filter(todo => !hasDueDate(todo)).length,
           deleted: allTodos.filter(todo => todo.deletedAt != null).length,
         }
       }, [data, today])
@@ -2830,7 +2824,6 @@ window.__ModuleLoader__.load({
       const openDispatch = useCallback(async todo => {
         setDispatchState({
           todo, loading: true, suggestion: null, prompt: '', files: [], mode: 'new',
-          reminderExisted: typeof todo.reminderScheduleId === 'string' && todo.reminderScheduleId !== '',
           workspaceId: null, sessionId: null, sessionQuery: '', includeArchived: false, sessionsLoading: false,
         })
         try {
@@ -2859,26 +2852,6 @@ window.__ModuleLoader__.load({
         if (dispatchState === null) return
         const { todo, suggestion, prompt, files, mode } = dispatchState
         setDispatchState({ ...dispatchState, busy: true })
-        // "Just file it": the todo is written in place, with no Agent and no
-        // Session, so the panel simply closes.
-        if (dispatchState.action === 'file') {
-          try {
-            const filed = await api('file', { id: todo.id })
-            await load()
-            setDispatchState(null)
-            const base = T('「{title}」已置为进行中', { title: todo.title })
-            const automation = filed.reminderExisted === true
-              ? T('，沿用已有的自动化任务')
-              : filed.reminder !== null && filed.reminder !== undefined
-                ? T('，已创建自动化任务')
-                : ''
-            setNotice({ text: base + automation, todo: null, previous: null })
-          } catch (cause) {
-            setDispatchState({ ...dispatchState, busy: false })
-            setError(cause instanceof Error ? cause.message : String(cause))
-          }
-          return
-        }
         try {
           const result = await api('dispatch', {
             id: todo.id,
@@ -2951,6 +2924,7 @@ window.__ModuleLoader__.load({
         setFilter(current => {
           if (card === 'overdue') return { ...current, status: 'open', due: 'overdue' }
           if (card === 'today') return { ...current, status: 'open', due: 'today' }
+          if (card === 'unscheduled') return { ...current, status: 'open', due: 'unscheduled' }
           if (card === 'open') return { ...current, status: 'open', due: '' }
           if (card === 'all') return { ...current, status: 'all', due: '' }
           return { ...current, status: card, due: '' }
@@ -2960,11 +2934,11 @@ window.__ModuleLoader__.load({
       /** Show the chat-command cheat sheet so the flow is discoverable. */
       const copyCommandHint = useCallback(async () => {
         const hint = [
-          '/todo              列表',
-          '/todo done <id>    完成（验收通过）',
-          '/todo start <id>   开始',
-          '/todo review <id>  转待验收',
-          '/todo add <标题>   新增',
+          '/todos              列表',
+          '/todos done <id>    完成（验收通过）',
+          '/todos start <id>   开始',
+          '/todos review <id>  转待验收',
+          '/todos add <标题>   新增',
         ].join('\n')
         try {
           await navigator.clipboard.writeText(hint)
@@ -3162,9 +3136,10 @@ window.__ModuleLoader__.load({
             review: todos.filter(todo => todo.status === 'in_review').length,
             done: todos.filter(todo => todo.status === 'done').length,
             overdue: stats.overdue,
+            unscheduled: stats.unscheduled,
           },
         }
-      }, [data, maps, groupBy, stats.overdue])
+      }, [data, maps, groupBy, stats.overdue, stats.unscheduled])
 
       const projectOptions = (data?.projects ?? []).filter(item => !item.archived)
 
@@ -3190,6 +3165,7 @@ window.__ModuleLoader__.load({
           h(Stat, { label: T('已完成'), value: stats.done, color: 'var(--dsw-alias-state-success-primary)', card: 'done', active: filter.status === 'done', onSelect: applyStat }),
           h(Stat, { label: T('已逾期'), value: stats.overdue, color: 'var(--dsw-alias-state-error-primary)', card: 'overdue', active: filter.due === 'overdue', onSelect: applyStat }),
           h(Stat, { label: T('今日到期'), value: stats.dueToday, color: 'var(--dsw-alias-state-warn-primary)', card: 'today', active: filter.due === 'today', onSelect: applyStat }),
+          h(Stat, { label: T('未排期'), value: stats.unscheduled, color: 'var(--dsw-alias-label-secondary)', card: 'unscheduled', active: filter.due === 'unscheduled', onSelect: applyStat }),
           h(Stat, { label: T('全部'), value: stats.total, card: 'all', active: filter.status === 'all' && filter.due === '', onSelect: applyStat })),
 
         notice !== null && h('div', {
@@ -3291,6 +3267,16 @@ window.__ModuleLoader__.load({
             ...Object.keys(PRIORITY_LABEL).map(value => h('option', { key: value, value }, value))),
           h('select', {
             style: css.input,
+            value: filter.due,
+            title: T('按截止时间筛选'),
+            onChange: event => setFilter({ ...filter, due: event.target.value }),
+          },
+            h('option', { value: '' }, T('全部截止')),
+            h('option', { value: 'unscheduled' }, T('未排期（无截止）')),
+            h('option', { value: 'overdue' }, T('已逾期')),
+            h('option', { value: 'today' }, T('今日到期'))),
+          h('select', {
+            style: css.input,
             value: filter.type,
             onChange: event => setFilter({ ...filter, type: event.target.value }),
           },
@@ -3301,7 +3287,7 @@ window.__ModuleLoader__.load({
           h('button', {
             style: css.ghostMuted,
             className: 'dsh-todo-quiet',
-            title: T('在对话里输入 /todo 完成 验收 新增'),
+            title: T('在对话里输入 /todos 完成 验收 新增'),
             onClick: () => { void copyCommandHint() },
           }, T('聊天命令')),
           h('button', { style: css.ghostMuted, title: T('管理项目名称与默认工作区'), onClick: () => { void openProjectPanel() } }, T('项目设置')),
@@ -3377,7 +3363,9 @@ window.__ModuleLoader__.load({
                       style: { color: 'var(--dsw-alias-state-success-primary)' },
                       title: todo.summary,
                     }, T('有摘要')),
-                    h('span', { style: { color: tone } }, day === '' ? T('未排期') : `${overdue ? T('已逾期 · ') : dueToday ? T('今日到期 · ') : ''}${day}`))),
+                    day === ''
+                      ? h(Chip, { style: { color: 'var(--dsw-alias-label-secondary)' } }, T('未排期'))
+                      : h('span', { style: { color: tone } }, `${overdue ? T('已逾期 · ') : dueToday ? T('今日到期 · ') : ''}${day}`))),
                 h(RowActions, {
                   todo,
                   onDispatch: openDispatch,
@@ -3481,6 +3469,17 @@ window.__ModuleLoader__.load({
                 h('div', { style: { fontSize: 24, fontWeight: 700 } },
                   report.counts.open === 0 ? '0%' : `${Math.round((report.counts.overdue / report.counts.open) * 100)}%`),
                 h('div', { style: { fontSize: 10.5, color: 'var(--dsw-alias-label-secondary)' } }, T('逾期率'))))),
+          h(ReportCard, { title: T('未排期统计') },
+            h('div', { style: { display: 'flex', gap: 16 } },
+              h('div', null,
+                h('div', { style: { fontSize: 24, fontWeight: 700, color: 'var(--dsw-alias-label-secondary)' } }, report.counts.unscheduled),
+                h('div', { style: { fontSize: 10.5, color: 'var(--dsw-alias-label-secondary)' } }, T('未设置截止'))),
+              h('div', null,
+                h('div', { style: { fontSize: 24, fontWeight: 700 } },
+                  report.counts.open === 0 ? '0%' : `${Math.round((report.counts.unscheduled / report.counts.open) * 100)}%`),
+                h('div', { style: { fontSize: 10.5, color: 'var(--dsw-alias-label-secondary)' } }, T('占未完成'))),
+              h('div', { style: { fontSize: 10.5, color: 'var(--dsw-alias-label-secondary)', maxWidth: 200, lineHeight: 1.7 } },
+                T('这些待办没有到期提醒，补上截止时间后会自动创建自动化任务。')))),
           h(ReportCard, { title: T('到期热力（近 28 天）') },
             h(Heatmap, { days: report.heatDays })),
           h(ReportCard, { title: T('类型分布') },
@@ -3859,11 +3858,11 @@ window.__ModuleLoader__.load({
         // what previously took every slot registration down with it.
         try {
           const locale = ctx.locale
-          ctx.effect(() => locale.register(LOCALE_NS, { zh: DICT_ZH, en: DICT_EN }), 'dsh-todo.dictionaries')
+          ctx.effect(() => locale.register(LOCALE_NS, { zh: DICT_ZH, en: DICT_EN }), 'dsh-todo-manager.dictionaries')
           translate = locale.bind(LOCALE_NS)
           ctx.effect(() => locale.subscribe(() => {
             for (const listener of localeListeners) listener()
-          }), 'dsh-todo.locale-subscription')
+          }), 'dsh-todo-manager.locale-subscription')
         } catch (error) {
           // A profile without the locale service keeps the Chinese source text.
           ctx.logger?.warn?.(`dsh-todo: locale unavailable, using source text: ${String(error)}`)
@@ -3888,7 +3887,7 @@ window.__ModuleLoader__.load({
         // Center panel; the key is the sidebar entry id that dispatches to it.
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main',
-          key: 'dsh-todo',
+          key: 'dsh-todo-manager',
           label: () => T('待办事项'),
         }, TodoPage))
         // Sidebar entry, ordered after Plugins (0) and Automation tasks (10).

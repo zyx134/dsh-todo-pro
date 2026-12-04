@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" font-family="-apple-system,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif">
+  <rect width="920" height="560" fill="#ffffff"/>
+  <rect width="920" height="560" fill="none" stroke="#e5e7eb"/>
+
+  <!-- header -->
+  <rect x="0" y="0" width="920" height="56" fill="#fafafa"/>
+  <text x="20" y="35" font-size="16" font-weight="600" fill="#111827">待办中心</text>
+  <g font-size="13" font-weight="500">
+    <text x="172" y="34" fill="#6b7280">列表</text>
+    <text x="222" y="34" fill="#6b7280">看板</text>
+    <text x="252" y="34" fill="#6b7280">周</text>
+    <text x="282" y="34" fill="#6b7280">月</text>
+    <text x="312" y="34" fill="#6b7280">按人</text>
+    <rect x="352" y="16" width="56" height="26" rx="6" fill="#0ea5e9"/>
+    <text x="380" y="34" fill="#ffffff" text-anchor="middle">甘特</text>
+    <text x="426" y="34" fill="#6b7280">报表</text>
+  </g>
+  <rect x="800" y="14" width="104" height="28" rx="7" fill="#2563eb"/>
+  <text x="852" y="33" font-size="13" fill="#ffffff" text-anchor="middle">＋ 新增待办</text>
+
+  <text x="20" y="84" font-size="14" font-weight="600" fill="#111827">时间线 · 甘特</text>
+  <text x="100" y="84" font-size="12" fill="#9ca3af">范围：近 3 周 · 按开始时间排序</text>
+
+  <!-- time axis header -->
+  <g font-size="11" fill="#9ca3af" text-anchor="middle">
+    <text x="470" y="106">12-01</text>
+    <text x="540" y="106">12-04</text>
+    <text x="610" y="106">12-07</text>
+    <text x="680" y="106">12-10</text>
+    <text x="750" y="106">12-13</text>
+    <text x="820" y="106">12-16</text>
+  </g>
+
+  <!-- vertical grid -->
+  <g stroke="#eef2f6" stroke-width="1">
+    <line x1="440" y1="116" x2="440" y2="500"/>
+    <line x1="510" y1="116" x2="510" y2="500"/>
+    <line x1="580" y1="116" x2="580" y2="500"/>
+    <line x1="650" y1="116" x2="650" y2="500"/>
+    <line x1="720" y1="116" x2="720" y2="500"/>
+    <line x1="790" y1="116" x2="790" y2="500"/>
+    <line x1="860" y1="116" x2="860" y2="500"/>
+  </g>
+
+  <!-- today line -->
+  <line x1="505" y1="116" x2="505" y2="500" stroke="#ef4444" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="505" y="130" font-size="10" fill="#ef4444" text-anchor="middle">今天</text>
+
+  <!-- task rows with bars -->
+  <!-- row 1 -->
+  <text x="30" y="148" font-size="12" fill="#111827" font-weight="500">对接微信支付回调</text>
+  <text x="30" y="166" font-size="10" fill="#9ca3af">王磊 · 支付</text>
+  <rect x="440" y="138" width="200" height="20" rx="5" fill="#dbeafe" stroke="#60a5fa"/>
+  <line x1="30" y1="176" x2="900" y2="176" stroke="#f3f4f6"/>
+
+  <!-- row 2 -->
+  <text x="30" y="202" font-size="12" fill="#111827" font-weight="500">Q4 复盘报告</text>
+  <text x="30" y="220" font-size="10" fill="#9ca3af">李娜 · 运营</text>
+  <rect x="500" y="192" width="60" height="20" rx="5" fill="#fde68a" stroke="#f59e0b"/>
+  <line x1="30" y1="230" x2="900" y2="230" stroke="#f3f4f6"/>
+
+  <!-- row 3 -->
+  <text x="30" y="256" font-size="12" fill="#111827" font-weight="500">数据看板指标对齐</text>
+  <text x="30" y="274" font-size="10" fill="#9ca3af">赵强 · 数据</text>
+  <rect x="560" y="246" width="210" height="20" rx="5" fill="#bbf7d0" stroke="#4ade80"/>
+  <line x1="30" y1="284" x2="900" y2="284" stroke="#f3f4f6"/>
+
+  <!-- row 4 -->
+  <text x="30" y="310" font-size="12" fill="#111827" font-weight="500">版本发布支持</text>
+  <text x="30" y="328" font-size="10" fill="#9ca3af">李娜 · 基础设施</text>
+  <rect x="440" y="300" width="280" height="20" rx="5" fill="#fecdd3" stroke="#f87171"/>
+  <line x1="30" y1="338" x2="900" y2="338" stroke="#f3f4f6"/>
+
+  <!-- row 5 -->
+  <text x="30" y="364" font-size="12" fill="#111827" font-weight="500">需求评审</text>
+  <text x="30" y="382" font-size="10" fill="#9ca3af">王磊 · 产品</text>
+  <rect x="540" y="354" width="80" height="20" rx="5" fill="#e0e7ff" stroke="#818cf8"/>
+  <line x1="30" y1="392" x2="900" y2="392" stroke="#f3f4f6"/>
+
+  <!-- row 6 -->
+  <text x="30" y="418" font-size="12" fill="#111827" font-weight="500">周会纪要</text>
+  <text x="30" y="436" font-size="10" fill="#9ca3af">陈晨 · 运营</text>
+  <rect x="610" y="408" width="60" height="20" rx="5" fill="#c7d2fe" stroke="#818cf8"/>
+  <line x1="30" y1="446" x2="900" y2="446" stroke="#f3f4f6"/>
+
+  <!-- row 7 -->
+  <text x="30" y="472" font-size="12" fill="#111827" font-weight="500">登录接口联调</text>
+  <text x="30" y="490" font-size="10" fill="#9ca3af">赵强 · 后端 · 已完成</text>
+  <rect x="440" y="462" width="120" height="20" rx="5" fill="#e5e7eb" stroke="#d1d5db"/>
+  <line x1="30" y1="500" x2="900" y2="500" stroke="#f3f4f6"/>
+
+  <text x="20" y="530" font-size="11" fill="#9ca3af">红=已逾期 · 橙=今日到期 · 灰=已完成；拖动时间条两端可改起止时间（联动编辑表单）</text>
+</svg>
