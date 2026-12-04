@@ -17,6 +17,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { changelogEntry } from './lib/commit.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const problems = []
@@ -28,6 +29,39 @@ const fail = message => { problems.push(message) }
 const ok = message => { notes.push(message) }
 
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+
+/**
+ * Report whether the README explains one version, in every language it ships.
+ * @param version - the version to look for.
+ * @returns true when each language has a usable entry.
+ */
+function checkChangelog(version) {
+  let ok = true
+  for (const language of ['zh', 'en']) {
+    const entry = changelogEntry(ROOT, version, language)
+    if (entry === undefined) {
+      console.error(`  ✗ README.md 的 ${language === 'zh' ? '「## 版本历史」' : '"## Version history"'} 缺少 ${version} 的条目`)
+      console.error(`    补一行：| **${version}** | ${language === 'zh' ? '本次改动摘要' : 'what changed'} |`)
+      ok = false
+      continue
+    }
+    if (entry.length < 4) {
+      console.error(`  ✗ README.md 中 ${version} 的 ${language} 变更记录过短`)
+      ok = false
+      continue
+    }
+    console.log(`  ✓ changelog(${language}): ${version} 已记录`)
+  }
+  return ok
+}
+
+// `--changelog <version>` checks one entry and nothing else.
+const changelogArg = process.argv.indexOf('--changelog')
+if (changelogArg >= 0) {
+  const version = process.argv[changelogArg + 1]
+  if (version === undefined) { console.error('--changelog needs a version'); process.exit(1) }
+  process.exit(checkChangelog(version) ? 0 : 1)
+}
 
 // 1) The tarball's file list, without writing it.
 let shipped
@@ -81,7 +115,11 @@ else {
   } else ok(`index agrees: ${pkg.name}@${pkg.version}`)
 }
 
-// 6) Publishable at all.
+// 6) The README must describe this release before it ships: a version nobody can
+//    read about is a version nobody can decide to upgrade to.
+if (!checkChangelog(pkg.version)) fail('README.md 缺少本次版本的变更记录')
+
+// 7) Publishable at all.
 if (pkg.private === true) fail('"private": true blocks npm publish')
 else ok('not private')
 for (const field of ['license', 'author', 'repository', 'engines']) {

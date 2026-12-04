@@ -1,5 +1,7 @@
 # 待办事项 · dsh-todo-pro
 
+**中文** | [English](#english)
+
 把「谁提的、谁做、什么时候要、做到哪一步」记清楚，并且**一键交给 AI 会话执行**。
 
 DeepSeek Harness 自带的 `todo_write` 是**会话内**任务清单：整表替换、只有标题和状态、会话一关就翻篇。
@@ -22,6 +24,7 @@ DeepSeek Harness 自带的 `todo_write` 是**会话内**任务清单：整表替
 - [设计决策](#设计决策)
 - [限制](#限制)
 - [版本历史](#版本历史)
+- [开发历程](docs/DEVELOPMENT.md)
 
 ---
 
@@ -340,9 +343,381 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 版本 | 主要变化 |
 |---|---|
+| **0.1.5** | README 支持中英文；提交信息自动从改动生成、强制英文与 Conventional Commits（commit-msg 钩子）；发布前必须写中英双份变更记录；新增开发历程文档 `docs/DEVELOPMENT.md` |
+| **0.1.4** | 一键发布脚本 `scripts/release.mjs`（提交 dev → 合并 main → 打标签 → 发 npm） |
 | **0.1.3** | 修复插件详情页无法打开（`meta.detail` 指向不存在的文件）；发布前自动校验 `npm run verify:package` |
 | **0.1.2** | 市场索引随包分发（`docs/index.json`）；发布脚本 `scripts/sync-index.mjs` 自动校准版本与时间 |
 | **0.1.1** | 命令改名 `/todos`；移除「仅创建待办」；新增未排期状态与报表；执行摘要独立字段；共享会话；智能工作区匹配；合并含归档项；复制功能；一键清空回收站 |
 | 0.1.0 | 首个版本：CRUD、八视图、报表、派发、提醒、回收站、导入导出 |
 
-插件包名 `dsh-todo-pro`，存储域 `dsh_todo`（不变）。
+插件包名 `dsh-todo-pro`，存储域 `dsh_todo`（与包名解耦，改包名不影响数据）。
+
+---
+
+## 延伸阅读
+
+| 文档 | 内容 |
+|---|---|
+| [开发历程](docs/DEVELOPMENT.md) | 设计取舍、六个迭代阶段、**12 个真实踩过的坑**、方法论 |
+| [发布指南](docs/PUBLISH.md) | 一键发布、市场索引、GitHub Pages 部署 |
+
+
+---
+
+<a id="english"></a>
+
+# Todo items · dsh-todo-pro
+
+[中文](#待办事项--dsh-todo-pro) | **English**
+
+Track **who asked, who does it, when it is due, and where it stands** — and hand any task to an AI session in one click.
+
+DeepSeek Harness ships `todo_write`, a **session-scoped** checklist: the whole list is replaced on every write, only a title and a status exist, and it is gone when the session ends. This plugin turns todos into **cross-session, dispatchable, measurable** requirement records, and puts every due-date automation into **one chat**.
+
+![Architecture](docs/architecture.svg)
+
+---
+
+## Contents
+
+- [Core concepts](#core-concepts)
+- [Features](#features)
+- [AI workflow](#ai-workflow)
+- [Interface](#interface)
+- [Chat command and agent tool](#chat-command-and-agent-tool)
+- [Data](#data)
+- [Install and entry points](#install-and-entry-points)
+- [Recommended setup](#recommended-setup)
+- [Design decisions](#design-decisions)
+- [Limitations](#limitations)
+- [Version history](#version-history)
+- [Development log](docs/DEVELOPMENT.md)
+
+---
+
+## Core concepts
+
+| Concept | Meaning |
+|---|---|
+| **Todo** | One requirement record: goal, project, requester, owner, dates, and more |
+| **Status** | Todo → In progress → In review → Done (plus Closed) |
+| **Unscheduled** | A todo with no due date; it gets **no** automation and is counted separately |
+| **Run summary** | A field of its own, written by the AI, never mixed into the notes |
+| **Automation** | The todo's due reminder, held by the host Schedule service |
+| **Dispatch** | Hand a todo to an AI session; the todo moves to In progress |
+| **Shared session** | The **one** chat that all reminders and dispatches land in by default |
+
+---
+
+## Features
+
+### Fields
+
+Goal, project, requester, owner, start/due time, notes, tags, priority (P0–P3), kind (task / defect / feature / improvement), estimate, recurrence, run summary, linked files.
+
+> The "attachment link" field is gone: the AI maintains links more reliably inside linked files.
+
+**Goal** is a multi-line input (about two rows), so a requirement that does not fit one line still reads well.
+
+### Entities
+
+Project, requester, and owner are **entities of their own**:
+
+- Type a new name in the form and it is created; the dropdown reuses it afterwards
+- Renaming onto an existing name **absorbs** that entity (references move, the duplicate row is deleted), so two rows never share a name
+- A project can bind a **default workspace**; this only affects the dispatch directory, never the grouping
+- The project panel supports rebinding, archiving, deleting, and **merging same-name projects in one click** (archived ones included)
+
+**The owner defaults to "Me"** and can always be changed. `__self__` is the stored key; the UI shows 我 / "Me" per language.
+
+### Status and acceptance
+
+```
+Todo ──▶ In progress ──▶ In review ──▶ Done
+  └──────────┴──────────────┴────────▶ Closed
+```
+
+When the AI finishes, it can only advance a task to **In review** and attach a run summary. **Done needs a human** — so "the AI says it is done" never quietly becomes "it is done".
+
+In review, Done, and Closed are **settled**: they no longer carry a due reminder.
+
+### Unscheduled work
+
+A todo without a due date is marked in four places:
+
+- **Stat card** — its own count, click to filter
+- **Filter dropdown** — any due date / unscheduled / overdue / due today
+- **Row marker** — an "Unscheduled" chip where a date would sit
+- **Report** — an "Unscheduled summary" card with the count and its share of open work
+
+Setting a due date **creates** the automation; clearing it **removes** it.
+
+### Due reminders
+
+- A future due date **automatically** creates a host schedule — **when the todo is created**, with no extra step
+- At due time a message is delivered to the shared session, and the list marks it "Overdue" / "Due today"
+- Rescheduling updates the reminder; a settled or deleted task **drops** it
+- One task holds exactly one reminder (duplicates are cleaned up, including old leftovers)
+
+### Recurring tasks
+
+Set daily / weekly / monthly with an interval and an optional end date.
+Completing the task **generates the next occurrence**: dates move forward, subtasks reset to open, the reminder is re-armed; past the end date it stops.
+
+### Duplicate
+
+The row action "Duplicate" creates a new todo: title, project, requester, owner, priority, kind, estimate, tags, notes, dates, and subtasks (reset to open) carry over. Status, completion time, recurrence, and dispatch records are **reset**.
+
+### Data management
+
+- **History** — every change per task (create / update / delete / restore / dispatch), field-level diffs, localized
+- **Recycle bin** — deletes land here first; restore one, purge one, or **empty it in one click** (with confirmation)
+- **Export** — full JSON backup, or a readable Markdown list
+- **Import** — preview how many will be created / overwritten / skipped before confirming
+
+---
+
+## AI workflow
+
+### Dispatch has one meaning: run it now
+
+Pressing "▶ Start / Continue" on a row:
+
+1. The plugin infers **which workspace, which session, which files** the task belongs to, showing confidence and reasons
+2. **The workspace can be changed on the spot** (including "no workspace")
+3. **An existing session can be reused** (search by title / directory / id; archived ones are hidden unless included)
+4. The prompt is prefilled (goal + project / requester / owner + due + notes + linked files)
+5. Confirming dispatches: the task moves to In progress and the UI **jumps to that session**
+
+A failed dispatch never damages the task — its status, session, and dispatch records stay as they were.
+
+> The "file it without running" path is gone: **adding a todo is already filing**, and its automation exists from creation.
+
+### Smart workspace matching
+
+When a project has **no** bound workspace, the task title is matched:
+
+| Strength | Rule | Score |
+|---|---|---|
+| Strongest | Title contains the whole workspace name | +45 |
+| Strong | Workspace name contains the whole title | +40 |
+| Medium | Longest shared run of characters ≥ 4 | up to +38 |
+| Weak | Shared words (≥ 2 characters) | up to +35 |
+
+A bound project **wins over** title matching. With neither, the dispatch falls back to the default directory.
+
+A title like "zops login timeout" matches the `zops-operation` workspace.
+
+### One chat for every automation
+
+Every reminder and dispatch lands in one **shared session** ("Todo assistant"):
+
+- Its id lives in the `settings` table, so a restart keeps the same conversation
+- If the session is archived or deleted, it is recreated
+- If delivery is refused, a private session is used instead so the reminder is not lost
+
+### The run summary has its own field
+
+The AI's output goes into `summary`, never into `notes`:
+
+- The dispatch prompt says the summary must travel in the `summary` argument, not in notes
+- If the AI still writes it into the notes (marked `【执行摘要】`), the plugin **moves it** to `summary` and cleans the notes
+
+---
+
+## Interface
+
+Eight views over the same data:
+
+| View | What it shows |
+|---|---|
+| **List** | Compact flat list, most urgent first |
+| **Board** | Five columns; **drag a card to change its status** |
+| **Week** | Seven columns; task bars span their dates |
+| **Month** | Month grid; click a day to see that day |
+| **By person** | Grouped load bars with overdue counts |
+| **By project** | The same, grouped by project |
+| **Gantt** | Task bars with a today line |
+| **Report** | 11 charts |
+
+**The 11 charts**: status split, project completion, owner load, owner completion, created vs completed trend, priority split, overdue summary, **unscheduled summary**, due heatmap, kind split, estimate vs actual.
+
+Wireframes for the other views: [week](docs/wireframes/02-week.svg) ·
+[month](docs/wireframes/03-month.svg) ·
+[by person](docs/wireframes/04-by-person.svg) ·
+[report](docs/wireframes/05-reports.svg) ·
+[board](docs/wireframes/07-kanban.svg) ·
+[gantt](docs/wireframes/08-gantt.svg) ·
+[by project](docs/wireframes/09-by-project.svg) ·
+[form](docs/wireframes/06-form.svg) ·
+[task detail](docs/wireframes/10-task-detail-ai.svg) ·
+[dispatch](docs/wireframes/11-smart-dispatch.svg)
+
+### Row actions
+
+| Button | Effect |
+|---|---|
+| Start / Continue | Dispatch to the AI (runs now) |
+| Accept | In review → Done |
+| Return | In review → In progress |
+| Edit | Open the full form |
+| Duplicate | Create a copy |
+| History | Field-level changes |
+| Delete | Move to the recycle bin |
+
+---
+
+## Chat command and agent tool
+
+### Chat command `/todos`
+
+| Command | Effect |
+|---|---|
+| `/todos` | List open items, numbered |
+| `/todos 1` | Complete item 1 |
+| `/todos done` | Complete the single item in review |
+| `/todos start <id or title>` | Move to In progress |
+| `/todos add <title>` | Add one |
+
+Numbering is per session: each session keeps its own snapshot.
+
+### Agent tool `todo`
+
+The model reads and writes the same data:
+
+| Action | Effect |
+|---|---|
+| `add` | Add one |
+| `list` | List (rows carry ids, so follow-up calls can address them) |
+| `get` | Read one (id prefix accepted) |
+| `update` | Change fields, including `summary` |
+| `done` | Complete → In review, optionally with `summary` |
+| `move` | Advance or roll back the status |
+| `remove` | Move to the recycle bin |
+| `dispatch` | Dispatch to a session |
+
+A failed lookup explains what to do: a unique id prefix resolves, an ambiguous one says so, a recycled row is named as such.
+
+---
+
+## Data
+
+Stored locally under Harness's StorageDomain (JSON backend by default, at `$DSH_HOME/storages/dsh_todo/`). No network, no upload.
+
+**Eight tables**: `todos`, `projects`, `requesters`, `assignees`, `subtasks`, `relations`, `history`, `settings`.
+
+> The storage domain is `dsh_todo`, **decoupled from the package name**: renaming the plugin never touches existing data.
+
+Domain version 2 declares `compatibleVersions: [1]`, so older data reads as-is.
+
+---
+
+## Install and entry points
+
+### Install
+
+```bash
+# Local directory, while developing
+dsh plugin install link:/path/to/dsh-todo-plugin
+
+# A packed release
+dsh plugin install /path/to/dsh-todo-pro-0.1.5.tgz
+
+# From npm
+dsh plugin install dsh-todo-pro
+```
+
+Reload after editing the code:
+
+```bash
+dsh plugin disable dsh-todo-pro && dsh plugin enable dsh-todo-pro
+```
+
+### Entry points
+
+- **Sidebar** — the "Todo items" icon below Plugins and Automation tasks
+- **Settings** — Settings → Todo items (the same page)
+
+### Package
+
+```bash
+npm pack    # produces dsh-todo-pro-<version>.tgz
+```
+
+---
+
+## Recommended setup
+
+| Item | Advice |
+|---|---|
+| **Bind projects to workspaces** | Bind your usual projects once in the project panel; dispatch then needs no decisions |
+| **Due dates** | Set one to be reminded; leave it empty and the task is "unscheduled", which the report helps you review |
+| **Owner** | Defaults to "Me"; pick someone else for shared work |
+| **Shared session** | Choose "New session" at dispatch time when you want a task's work kept apart |
+
+---
+
+## Design decisions
+
+### Why not `todo_write`
+
+`todo_write` is session-scoped: the whole list is replaced, only a title and a status exist, and it disappears with the session. Requirement records must outlive sessions, carry owners and dates, and support reporting — hence a storage domain of our own.
+
+### Why the status machine is strictly one-way
+
+The AI can advance a task to **In review** but **cannot mark it done**. The AI's "finished" and a human's "accepted" are different facts; merging them makes every statistic lie.
+
+### Why every automation lands in one chat
+
+One chat per task produces a scattering of sessions and hides the thread. One "Todo assistant" is the direct implementation of "all automations in one chat"; when isolation is wanted, dispatch offers "New session" explicitly.
+
+### Why "file it without running" was removed
+
+Filing is the panel's own job. Routing it through the AI added a step and blurred what a status means. Now: **adding creates (with its automation)**, **dispatch runs**.
+
+### Why the run summary is a field of its own
+
+Appending summaries to notes made "notes" both the request and the output, and it degraded with use. Now `notes` holds what a person wrote and `summary` holds what the AI produced — each readable, each measurable.
+
+### Field trade-offs
+
+| Field | Decision |
+|---|---|
+| Priority | One dimension, P0–P3; no importance/urgency matrix (high cognitive cost, sparse data) |
+| Relations | v1 supports both `blocks` (a dependency) and `related` |
+| Requester | Free text in the form, stored as an entity, so it can be filtered and renamed |
+| Due date | Optional — empty means "unscheduled", a valid state, not missing data |
+
+---
+
+## Limitations
+
+- Needs the host web server and the Connection trust gate; a CLI-only profile has no panel, though the agent tool still works
+- Due reminders need the host Schedule service; without it the list still marks dates but nothing is delivered
+- Recurring tasks roll over **on completion**; nothing is pre-generated in the background
+- Import only merges: records absent from the backup are never removed
+- Real file attachments, comments, milestones, and external sync are not implemented
+
+---
+
+## Version history
+
+| Version | Changes |
+|---|---|
+| **0.1.5** | README is bilingual; commit messages are generated from the diff and enforced as English Conventional Commits (commit-msg hook); a bilingual changelog entry is required before publishing; added the development log `docs/DEVELOPMENT.md` |
+| **0.1.4** | One-step release script `scripts/release.mjs` (commit dev, merge main, tag, publish to npm) |
+| **0.1.3** | Fixed the plugin detail page (it named a `meta.detail` file that did not exist); added `npm run verify:package` before publishing |
+| **0.1.2** | The market index ships inside the package (`docs/index.json`); `scripts/sync-index.mjs` keeps version and publish time aligned |
+| **0.1.1** | Command renamed to `/todos`; removed "file it without running"; added the unscheduled state and report; run summary became its own field; shared session; smart workspace matching; merge includes archived rows; duplicate; empty the recycle bin in one click |
+| 0.1.0 | First release: CRUD, eight views, reports, dispatch, reminders, recycle bin, import and export |
+
+Package `dsh-todo-pro`, storage domain `dsh_todo` (decoupled from the package name, so renaming never touches data).
+
+---
+
+## Further reading
+
+| Document | Contents |
+|---|---|
+| [Development log](docs/DEVELOPMENT.md) | Design trade-offs, six iterations, **11 real pitfalls**, method notes |
+| [Publishing guide](docs/PUBLISH.md) | One-step release, market index, GitHub Pages |

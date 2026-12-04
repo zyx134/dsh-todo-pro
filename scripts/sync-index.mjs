@@ -67,23 +67,32 @@ function fail(message) {
 
 /**
  * Ask npm when one version was published.
+ *
+ * A version published seconds ago is not reported yet — the registry answers
+ * `E404` until its metadata settles — so the lookup retries briefly. Without
+ * this, a `postpublish` run records an estimate instead of the real time.
  * @param name - package name.
  * @param version - exact version.
+ * @param attempts - how many times to ask.
  * @returns the publish instant, or undefined when npm does not know it.
  */
-function publishedAt(name, version) {
-  try {
-    const raw = execSync(`npm view ${name} time[${JSON.stringify(version)}] --json`, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-    // npm prints a bare JSON string, quotes included.
-    const text = raw.startsWith('"') ? JSON.parse(raw) : raw
-    const at = new Date(text)
-    return Number.isNaN(at.getTime()) ? undefined : at
-  } catch {
-    return undefined
+function publishedAt(name, version, attempts = 6) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const raw = execSync(`npm view ${name} time[${JSON.stringify(version)}] --json`, {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim()
+      // npm prints a bare JSON string, quotes included.
+      const text = raw.startsWith('"') ? JSON.parse(raw) : raw
+      const at = new Date(text)
+      if (!Number.isNaN(at.getTime())) return at
+    } catch {
+      // Not visible yet; wait and ask again.
+    }
+    if (attempt < attempts - 1) execSync('sleep 5')
   }
+  return undefined
 }
 
 /**

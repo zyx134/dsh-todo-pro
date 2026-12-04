@@ -58,6 +58,8 @@
     "verify:package": "node scripts/verify-package.mjs",
     "prepublishOnly": "node scripts/verify-package.mjs",
     "postpublish": "node scripts/sync-index.mjs",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "hooks": "node scripts/install-hooks.mjs",
+    "check:commit": "node scripts/check-commit.mjs"
   }
 }

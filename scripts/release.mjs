@@ -20,10 +20,12 @@
  * @module release
  */
 
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { checkMessage, changelogEntry, releaseMessage } from './lib/commit.mjs'
+import { generateMessage } from './lib/detect-message.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -102,6 +104,55 @@ function runLive(command) {
 }
 
 /**
+ * Commit with a multi-line message.
+ *
+ * The message travels through a temp file: a body with blank lines, quotes, or CJK
+ * punctuation cannot survive `-m` on a shell command line intact.
+ * @param message - subject and optional body.
+ * @param files - paths to stage first, or 'all'.
+ */
+function commitWith(message, files = 'all') {
+  const path = join(ROOT, '.git', 'RELEASE_COMMIT_MSG')
+  writeFileSync(path, `${message}\n`)
+  try {
+    run(files === 'all' ? 'git add -A' : `git add ${files.map(f => JSON.stringify(f)).join(' ')}`)
+    run(`git commit -F ${JSON.stringify(path)}`)
+  } finally {
+    rmSync(path, { force: true })
+  }
+}
+
+/**
+ * Merge a branch with a multi-line message.
+ * @param message - subject and optional body.
+ * @param branch - the branch to merge in.
+ */
+function mergeWith(message, branch) {
+  const path = join(ROOT, '.git', 'RELEASE_MERGE_MSG')
+  writeFileSync(path, `${message}\n`)
+  try {
+    run(`git merge ${branch} --no-ff -F ${JSON.stringify(path)}`)
+  } finally {
+    rmSync(path, { force: true })
+  }
+}
+
+/**
+ * Create an annotated tag from a message file.
+ * @param name - the tag name.
+ * @param message - subject and optional body.
+ */
+function annotatedTag(name, message) {
+  const path = join(ROOT, '.git', 'RELEASE_TAG_MSG')
+  writeFileSync(path, `${message}\n`)
+  try {
+    run(`git tag -a ${name} -F ${JSON.stringify(path)}`)
+  } finally {
+    rmSync(path, { force: true })
+  }
+}
+
+/**
  * Read command-line flags.
  * @param argv - arguments after the script name.
  * @returns the parsed options.
@@ -110,6 +161,7 @@ function parseArgs(argv) {
   const options = {
     bump: undefined,
     version: undefined,
+    message: undefined,
     workBranch: 'dev',
     mainBranch: 'main',
     yes: false,
@@ -127,6 +179,7 @@ function parseArgs(argv) {
     }
     if (arg === '--bump') options.bump = value()
     else if (arg === '--version') options.version = value()
+    else if (arg === '--message' || arg === '-m') options.message = value()
     else if (arg === '--branch') options.workBranch = value()
     else if (arg === '--main') options.mainBranch = value()
     else if (arg === '--yes' || arg === '-y') options.yes = true
@@ -134,7 +187,8 @@ function parseArgs(argv) {
     else if (arg === '--skip-publish') options.publish = false
     else if (arg === '--dry-run') options.dryRun = true
     else if (arg === '--help' || arg === '-h') {
-      console.log('Usage: node scripts/release.mjs [--bump patch|minor|major | --version X.Y.Z] [--branch dev] [--main main] [--yes] [--no-push] [--skip-publish] [--dry-run]')
+      console.log('Usage: node scripts/release.mjs [--bump patch|minor|major | --version X.Y.Z] [--message "..."]')
+      console.log('                            [--branch dev] [--main main] [--yes] [--no-push] [--skip-publish] [--dry-run]')
       process.exit(0)
     } else abort(`unknown argument ${arg}`)
   }
@@ -213,6 +267,22 @@ const user = run('npm whoami', { allowFail: true })
 if (options.publish && (user === undefined || user === '')) abort('npm 未登录：先运行 npm login')
 if (options.publish) step(`npm 已登录为 ${user}`)
 
+// The changelog is a precondition, not something the script can write: only a
+// human knows what changed. Checking it here means a missing entry costs nothing.
+phase('检查变更记录')
+let changelogReady = true
+try {
+  runLive(`node scripts/verify-package.mjs --changelog ${target}`)
+} catch {
+  changelogReady = false
+  const howTo = `README.md 还没有 ${target} 的变更记录：\n\n`
+    + `     | **${target}** | 本次改动摘要 |\n\n`
+    + `   位置：README.md 的「## 版本历史」表格顶部。`
+  // A dry run still shows the plan; only a real run must stop here.
+  if (!options.dryRun && options.yes) abort(howTo)
+  console.warn(`\n  ! ${howTo}`)
+}
+
 // The package must pass its own guards before anything is committed.
 phase('自检')
 try {
@@ -224,6 +294,21 @@ try {
 // ── Plan ────────────────────────────────────────────────────────────────────
 
 const dirty = run('git status --porcelain') !== ''
+
+// A message is generated from the diff unless the author supplies one. Either way
+// it must read as a conventional commit before anything is written.
+if (dirty) {
+  if (options.message === undefined) {
+    options.message = generateMessage(ROOT)
+    if (options.message === undefined) abort('工作区有改动，但无法从差异生成提交信息；请用 --message 指定')
+  }
+  const problems = checkMessage(options.message)
+  if (problems.length > 0) {
+    abort(`提交信息不合规范：\n${problems.map(item => `     · ${item}`).join('\n')}\n\n`
+      + '   用 --message 覆盖自动生成的信息。')
+  }
+}
+
 phase('计划')
 console.log(`  版本      ${pkg.version} → ${target}`)
 console.log(`  标签      ${tag}`)
@@ -231,6 +316,8 @@ console.log(`  分支      ${options.workBranch} → ${options.mainBranch}`)
 console.log(`  发布 npm  ${options.publish ? '是' : '否'}`)
 console.log(`  推送远端  ${options.push ? '是' : '否'}`)
 console.log(`  工作区    ${dirty ? '有未提交改动（会一并提交）' : '干净'}`)
+console.log(`  变更记录  ${changelogReady ? '已写' : '缺失（真跑会被中止）'}`)
+if (dirty) console.log(`  工作提交  ${options.message.split('\n')[0]}`)
 
 if (options.dryRun || !options.yes) {
   if (!options.yes) console.log('\n这是预演。加 --yes 才会真正执行。')
@@ -244,6 +331,16 @@ try {
   run(`git checkout ${options.workBranch}`)
   step(`当前分支 ${run('git rev-parse --abbrev-ref HEAD')}`)
 
+  // The author's work lands first, under its own message: the version bump below
+  // must not be mixed into it.
+  phase('提交工作分支')
+  if (options.message !== undefined) {
+    commitWith(options.message)
+    step(run('git log --oneline -1'))
+  } else {
+    info('工作区干净，无需提交')
+  }
+
   phase('升级版本')
   run(`npm version ${target} --no-git-tag-version`)
   step(`package.json → ${target}`)
@@ -252,9 +349,11 @@ try {
   runLive('node scripts/sync-index.mjs')
   step('docs/index.json 已对齐')
 
-  phase('提交工作分支')
-  run('git add -A')
-  run(`git commit -m "chore(release): ${tag}"`)
+  // The changelog entry is the release note; reuse it as the commit body so the
+  // history explains the version instead of restating it.
+  const entry = changelogEntry(ROOT, target, 'en')
+  phase('提交版本变更')
+  commitWith(releaseMessage(target, entry), ['package.json', 'docs/index.json'])
   applied.push(`${options.workBranch} 提交 chore(release): ${tag}`)
   step(run('git log --oneline -1'))
 
@@ -266,7 +365,11 @@ try {
 
   phase(`合并到 ${options.mainBranch}`)
   run(`git checkout ${options.mainBranch}`)
-  run(`git merge ${options.workBranch} --no-ff -m "chore(release): merge ${tag}"`)
+  mergeWith(
+    releaseMessage(target, entry, [`Brings ${pkg.name}@${target} from ${options.workBranch} into ${options.mainBranch}.`],
+      `chore(release): merge ${options.workBranch} into ${options.mainBranch} (v${target})`),
+    options.workBranch,
+  )
   applied.push(`${options.mainBranch} 合并 ${options.workBranch}`)
   step(run('git log --oneline -1'))
 
@@ -279,8 +382,8 @@ try {
     // postpublish rewrites the index with the real release time; keep it.
     phase('记录真实发布时间')
     if (run('git status --porcelain') !== '') {
-      run('git add -A')
-      run(`git commit -m "chore(release): ${tag} 校准发布时间"`)
+      commitWith(`chore(release): align publish time for v${target}\n\n`
+        + '`postpublish` rewrites the market index timestamp with the instant npm recorded.')
       applied.push(`${options.mainBranch} 提交发布时间校准`)
       step(run('git log --oneline -1'))
     } else {
@@ -291,7 +394,9 @@ try {
   phase('打标签')
   const existing = run(`git tag -l ${tag}`)
   if (existing !== '') abort(`标签 ${tag} 已存在`)
-  run(`git tag -a ${tag} -m "Release ${target}"`)
+  // An annotated tag is a release note, not a bookmark: `git show v1.2.3` should
+  // say what shipped without a second lookup.
+  annotatedTag(tag, releaseMessage(target, entry, [`来源：${pkg.name}@${target}`], `${pkg.name} ${target}`))
   applied.push(`标签 ${tag}`)
   step(tag)
 
@@ -304,16 +409,19 @@ try {
 
     phase(`回合同步 ${options.workBranch}`)
     run(`git checkout ${options.workBranch}`)
-    // The main branch may have gained the release-time commit.
-    run(`git merge ${options.mainBranch} -m "chore(release): sync ${tag} back"`)
+    // main may hold commits the work branch has not seen (a hotfix, the release
+    // itself); merge it back so both branches end the run aligned.
+    mergeWith(`chore(release): sync ${tag} back to ${options.workBranch}\n\n`
+      + `${options.mainBranch} holds this release's commits: version, market index, and publish time.`,
+    options.mainBranch)
     runLive(`git push origin ${options.workBranch}`)
     step(`${options.workBranch} 已对齐并推送`)
   } else {
     phase(`回合同步 ${options.workBranch}`)
     run(`git checkout ${options.workBranch}`)
-    // main may hold commits the work branch has not seen (a hotfix, the release
-    // itself); merge it back so both branches end the run aligned.
-    run(`git merge ${options.mainBranch} -m "chore(release): sync ${tag} back"`)
+    mergeWith(`chore(release): sync ${tag} back to ${options.workBranch}\n\n`
+      + `${options.mainBranch} holds this release's commits: version, market index, and publish time.`,
+    options.mainBranch)
     step(`${options.workBranch} 已对齐（未推送）`)
     info('本地已打标签，需要时手动 push')
   }
