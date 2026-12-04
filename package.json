@@ -1,6 +1,6 @@
 {
   "name": "dsh-todo-pro",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "待办与需求管理：项目·需求人·负责人·起止时间·依赖·验收；未排期识别、自动化提醒、一键派发给 AI 执行",
   "author": "zyx134",
   "license": "MIT",
