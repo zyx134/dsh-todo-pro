@@ -203,6 +203,19 @@ AI 的产出写进 `summary` 字段，**不污染** `notes`：
 [任务详情](docs/wireframes/10-task-detail-ai.svg) ·
 [派发](docs/wireframes/11-smart-dispatch.svg)
 
+### 详情
+
+点列表的行、看板的卡片、周/月/甘特的条目，都会打开**详情**：
+
+- 标题、状态、优先级、类型、逾期/未排期标记
+- 项目 / 需求人 / 负责人 / 起止时间 / 预估 / 循环 / 创建时间
+- **执行摘要**独立成卡，点击打开全文；摘要是 AI 写的 Markdown，按**富文本渲染**
+  （标题、列表、代码块、引用、粗体、行内代码、任务勾选），空行折叠、单换行保留
+- 备注、子任务（可直接勾选）、关联文件、标签、派发记录
+- 底部：开始执行 / 编辑 / 历史
+
+点击行不再直接进编辑表单——先看，再决定改。
+
 ### 行操作
 
 | 按钮 | 作用 |
@@ -356,8 +369,8 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 版本 | 主要变化 |
 |---|---|
+| **0.1.7** | 新增待办详情视图（列表/看板/周/月/甘特均可点开），执行摘要按 Markdown 富文本渲染并可单独弹窗查看；修正存储中被转义成字面 `\n` 的换行；修复需求人筛选下拉显示存储键 `__self__` |
 | **0.1.6** | 修复「新建会话」实际复用共享会话且丢失工作区；每个自动化任务独占一个会话；提醒被停止时自动重新启用；工作区匹配同时看项目名，并加入三条防误判规则 |
-| **0.1.6** | Fixed "New session" quietly reusing the shared session and dropping the workspace; each automation owns its own Session, so archiving one affects only its own reminder; a stopped reminder is re-armed automatically; workspace matching now considers the project name, with three rules against false matches |
 | **0.1.5** | README 支持中英文；提交信息自动从改动生成、强制英文与 Conventional Commits（commit-msg 钩子）；发布前必须写中英双份变更记录；新增开发历程文档 `docs/DEVELOPMENT.md` |
 | **0.1.4** | 一键发布脚本 `scripts/release.mjs`（提交 dev → 合并 main → 打标签 → 发 npm） |
 | **0.1.3** | 修复插件详情页无法打开（`meta.detail` 指向不存在的文件）；发布前自动校验 `npm run verify:package` |
@@ -373,7 +386,7 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 文档 | 内容 |
 |---|---|
-| [开发历程](docs/DEVELOPMENT.md) | 设计取舍、六个迭代阶段、**15 个真实踩过的坑**、方法论 |
+| [开发历程](docs/DEVELOPMENT.md) | 设计取舍、六个迭代阶段、**17 个真实踩过的坑**、方法论 |
 | [发布指南](docs/PUBLISH.md) | 一键发布、市场索引、GitHub Pages 部署 |
 
 
@@ -581,6 +594,18 @@ Wireframes for the other views: [week](docs/wireframes/02-week.svg) ·
 [task detail](docs/wireframes/10-task-detail-ai.svg) ·
 [dispatch](docs/wireframes/11-smart-dispatch.svg)
 
+### Details
+
+Clicking a list row, a board card, or a week/month/gantt entry opens the **detail**:
+
+- Title, status, priority, kind, and overdue/unscheduled markers
+- Project / requester / owner / dates / estimate / recurrence / created time
+- The **run summary** as its own card; clicking opens the whole text. It is Markdown written by an agent, so it renders as **rich text** — headings, lists, code blocks, quotes, emphasis, inline code, task checkboxes — with blank lines collapsed and single newlines kept
+- Notes, subtasks (tickable in place), linked files, tags, dispatch history
+- Footer: run, edit, history
+
+A click no longer jumps straight into the edit form — read first, then decide.
+
 ### Row actions
 
 | Button | Effect |
@@ -732,7 +757,8 @@ Appending summaries to notes made "notes" both the request and the output, and i
 
 | Version | Changes |
 |---|---|
-| **0.1.6** | 修复「新建会话」实际复用共享会话且丢失工作区；每个自动化任务独占一个会话；提醒被停止时自动重新启用；工作区匹配同时看项目名，并加入三条防误判规则 |
+| **0.1.7** | Added a todo detail view, reachable from the list and every chart view, with the run summary rendered as Markdown rich text and openable in a dialog of its own; literal `\n` escapes left by storage now become real line breaks; fixed the requester filter showing the stored `__self__` key |
+| **0.1.6** | Fixed "New session" quietly reusing the shared session and dropping the workspace; each automation owns its own Session, so archiving one affects only its own reminder; a stopped reminder is re-armed automatically; workspace matching now considers the project name, with three rules against false matches |
 | **0.1.5** | README is bilingual; commit messages are generated from the diff and enforced as English Conventional Commits (commit-msg hook); a bilingual changelog entry is required before publishing; added the development log `docs/DEVELOPMENT.md` |
 | **0.1.4** | One-step release script `scripts/release.mjs` (commit dev, merge main, tag, publish to npm) |
 | **0.1.3** | Fixed the plugin detail page (it named a `meta.detail` file that did not exist); added `npm run verify:package` before publishing |
