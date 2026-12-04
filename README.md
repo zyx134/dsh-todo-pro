@@ -93,6 +93,9 @@ AI 完成后只能推进到**待验收**并附执行摘要；**「已完成」�
 - 到期投递一条消息到共享会话，列表里以「已逾期 / 今日到期」标红
 - 改期同步改提醒；任务进入 settled 或删除时**撤销提醒**
 - 一个任务只拥有一条提醒（自动去重，清理历史遗留）
+- **每个自动化任务独占一个会话**：归档某个会话只会停掉它自己那条提醒，不会牵连其他任务
+- **提醒被停止时自动重新启用**：插件在激活、打开面板和手动点「重新启用」时都会重新武装，
+  并把目标改指向可用的会话
 
 ### 循环任务
 
@@ -121,7 +124,8 @@ AI 完成后只能推进到**待验收**并附执行摘要；**「已完成」�
 
 1. 插件推断这条任务属于**哪个工作区、哪个会话、哪些文件**，并显示置信度与依据
 2. **工作区可当场改选**（含「不指定工作区」）
-3. **可复用已有会话**（支持搜索标题/目录/id，默认排除归档，可勾选包含）
+3. **可复用已有会话**（支持搜索标题/目录/id，默认排除归档，可勾选包含）；
+   选「新建会话」时会**在工作区里真的新建**一个
 4. 预填提示词（任务目标 + 项目/需求人/负责人 + 截止 + 备注 + 关联文件）
 5. 确认即派发：任务进入「进行中」，并**自动跳转到该会话**
 
@@ -131,18 +135,27 @@ AI 完成后只能推进到**待验收**并附执行摘要；**「已完成」�
 
 ### 智能工作区匹配
 
-项目**未绑定**工作区时，按任务标题匹配：
+项目**未绑定**工作区时，按**任务标题和项目名**匹配：
 
 | 匹配强度 | 规则 | 分值 |
 |---|---|---|
 | 最强 | 标题含完整工作区名 | +45 |
 | 强 | 工作区名含完整标题 | +40 |
 | 中 | 最长公共字符片段 ≥ 4 | 最高 +38 |
-| 弱 | 共享词（≥2 字） | 最高 +35 |
+| 弱 | 有区分度的共享词（≥2 字） | 最高 +35 |
 
-项目已绑定时，**绑定优先**于标题匹配。都没有则落到「默认目录」。
+标题权重 1.0，项目名权重 0.8——标题描述这次要做什么，项目名说明属于哪个系统。
 
-例如标题「zops 登录超时排查」会命中 `zops-operation` 工作区。
+三条防误判规则：
+
+- **完整名称命中是决定性的**：标题里出现某个工作区全名，就只认它，其他工作区不再参与
+- **拉丁文片段需 ≥6 字符**（中文 ≥4），`zops` 这种前缀不算
+- **只有能区分工作区的词才算分**：一个词同时命中多个工作区（如 `zops` 对两个 zops 工作区）时忽略
+
+项目已绑定时，**绑定优先**于一切匹配。都没有则落到「默认目录」。
+
+例如标题「zops-operation 登录超时排查」命中 `zops-operation`；
+标题「修复列表接口分页」但项目是 `zops-itsm-tickets` 时，命中 `zops-itsm-tickets`。
 
 ### 一个 chat 承载全部自动化
 
@@ -343,6 +356,8 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 版本 | 主要变化 |
 |---|---|
+| **0.1.6** | 修复「新建会话」实际复用共享会话且丢失工作区；每个自动化任务独占一个会话；提醒被停止时自动重新启用；工作区匹配同时看项目名，并加入三条防误判规则 |
+| **0.1.6** | Fixed "New session" quietly reusing the shared session and dropping the workspace; each automation owns its own Session, so archiving one affects only its own reminder; a stopped reminder is re-armed automatically; workspace matching now considers the project name, with three rules against false matches |
 | **0.1.5** | README 支持中英文；提交信息自动从改动生成、强制英文与 Conventional Commits（commit-msg 钩子）；发布前必须写中英双份变更记录；新增开发历程文档 `docs/DEVELOPMENT.md` |
 | **0.1.4** | 一键发布脚本 `scripts/release.mjs`（提交 dev → 合并 main → 打标签 → 发 npm） |
 | **0.1.3** | 修复插件详情页无法打开（`meta.detail` 指向不存在的文件）；发布前自动校验 `npm run verify:package` |
@@ -358,7 +373,7 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 文档 | 内容 |
 |---|---|
-| [开发历程](docs/DEVELOPMENT.md) | 设计取舍、六个迭代阶段、**12 个真实踩过的坑**、方法论 |
+| [开发历程](docs/DEVELOPMENT.md) | 设计取舍、六个迭代阶段、**15 个真实踩过的坑**、方法论 |
 | [发布指南](docs/PUBLISH.md) | 一键发布、市场索引、GitHub Pages 部署 |
 
 
@@ -458,6 +473,8 @@ Setting a due date **creates** the automation; clearing it **removes** it.
 - At due time a message is delivered to the shared session, and the list marks it "Overdue" / "Due today"
 - Rescheduling updates the reminder; a settled or deleted task **drops** it
 - One task holds exactly one reminder (duplicates are cleaned up, including old leftovers)
+- **Each automation owns its own Session**: archiving a conversation stops only the one reminder that lives in it, never the others
+- **A stopped reminder is re-armed automatically**: the plugin re-arms on activation, when the panel opens, and on the "Re-enable" button, re-pointing the target at a Session that can still receive it
 
 ### Recurring tasks
 
@@ -485,7 +502,8 @@ Pressing "▶ Start / Continue" on a row:
 
 1. The plugin infers **which workspace, which session, which files** the task belongs to, showing confidence and reasons
 2. **The workspace can be changed on the spot** (including "no workspace")
-3. **An existing session can be reused** (search by title / directory / id; archived ones are hidden unless included)
+3. **An existing session can be reused** (search by title / directory / id; archived ones are hidden unless included);
+   "New session" **really creates one** in the chosen workspace
 4. The prompt is prefilled (goal + project / requester / owner + due + notes + linked files)
 5. Confirming dispatches: the task moves to In progress and the UI **jumps to that session**
 
@@ -495,18 +513,28 @@ A failed dispatch never damages the task — its status, session, and dispatch r
 
 ### Smart workspace matching
 
-When a project has **no** bound workspace, the task title is matched:
+When a project has **no** bound workspace, the **task title and the project name** are matched:
 
 | Strength | Rule | Score |
 |---|---|---|
 | Strongest | Title contains the whole workspace name | +45 |
 | Strong | Workspace name contains the whole title | +40 |
 | Medium | Longest shared run of characters ≥ 4 | up to +38 |
-| Weak | Shared words (≥ 2 characters) | up to +35 |
+| Weak | Discriminating shared words (≥ 2 characters) | up to +35 |
 
-A bound project **wins over** title matching. With neither, the dispatch falls back to the default directory.
+The title weighs 1.0 and the project name 0.8: the title says what this run does, the
+project name says which system it belongs to.
 
-A title like "zops login timeout" matches the `zops-operation` workspace.
+Three rules keep the match honest:
+
+- **A full name in the text is decisive**: the workspace named outright wins that text alone
+- **A Latin run needs 6 characters** (4 for Chinese); a prefix such as `zops` does not count
+- **Only discriminating words score**: a word that matches several workspaces says nothing about which
+
+A bound project **wins over** every match. With neither, dispatch falls back to the default directory.
+
+"zops-operation login timeout" matches `zops-operation`; "fix list pagination" in the
+`zops-itsm-tickets` project matches `zops-itsm-tickets`.
 
 ### One chat for every automation
 
@@ -704,6 +732,7 @@ Appending summaries to notes made "notes" both the request and the output, and i
 
 | Version | Changes |
 |---|---|
+| **0.1.6** | 修复「新建会话」实际复用共享会话且丢失工作区；每个自动化任务独占一个会话；提醒被停止时自动重新启用；工作区匹配同时看项目名，并加入三条防误判规则 |
 | **0.1.5** | README is bilingual; commit messages are generated from the diff and enforced as English Conventional Commits (commit-msg hook); a bilingual changelog entry is required before publishing; added the development log `docs/DEVELOPMENT.md` |
 | **0.1.4** | One-step release script `scripts/release.mjs` (commit dev, merge main, tag, publish to npm) |
 | **0.1.3** | Fixed the plugin detail page (it named a `meta.detail` file that did not exist); added `npm run verify:package` before publishing |

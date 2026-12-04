@@ -175,6 +175,10 @@ window.__ModuleLoader__.load({
       '变更历史：{title}': 'History: {title}', '开始执行：{title}': 'Start: {title}',
       '开始执行': 'Start',
       '未排期（无截止）': 'Unscheduled (no due date)',
+      '{n} 条到期提醒已被停止（通常是承载它的会话被归档了），到期不会通知。':
+        '{n} reminder(s) were stopped — usually because the session carrying them was archived — so nothing will fire when they come due.',
+      '重新启用': 'Re-enable', '修复中…': 'Repairing…',
+      '已恢复 {n} 条到期提醒': 'Restored {n} reminder(s)',
       '全部截止': 'Any due date', '按截止时间筛选': 'Filter by due date',
       '未设置截止': 'No due date', '占未完成': 'of open work',
       '这些待办没有到期提醒，补上截止时间后会自动创建自动化任务。':
@@ -269,7 +273,7 @@ window.__ModuleLoader__.load({
      * Build tag of the client bundle. It is rendered in the panel so a stale
      * browser module is visible at a glance instead of being guessed at.
      */
-    const BUILD = 'b70'
+    const BUILD = 'b71'
     const STATUS_TONE = {
       todo: 'idle',
       doing: 'warn',
@@ -2598,6 +2602,7 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState('list')
       const [anchor, setAnchor] = useState(() => new Date())
       const [selectedDay, setSelectedDay] = useState(null)
+      const [repairing, setRepairing] = useState(false)
 
       const load = useCallback(async () => {
         try {
@@ -3189,6 +3194,45 @@ window.__ModuleLoader__.load({
             },
           }, T('撤销')),
           h('button', { style: { ...css.ghost, height: 24 }, className: 'dsh-todo-quiet', onClick: () => setNotice(null) }, T('知道了'))),
+
+        /* A stopped reminder never fires, and nothing on the list shows it. Say so,
+           and offer the repair the host action performs. */
+        (data?.reminders?.stopped ?? 0) > 0 && h('div', {
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '7px 12px',
+            borderRadius: 8,
+            border: '1px solid var(--dsw-alias-state-warn-primary)',
+            background: 'var(--dsw-alias-bg-layer-2)',
+            fontSize: 12,
+            color: 'var(--dsw-alias-state-warn-primary)',
+          },
+        },
+          h('span', { style: { flex: 1, minWidth: 0 } },
+            T('{n} 条到期提醒已被停止（通常是承载它的会话被归档了），到期不会通知。', { n: data.reminders.stopped })),
+          h('button', {
+            type: 'button',
+            style: { ...css.ghost, height: 24, color: 'var(--dsw-alias-brand-primary)' },
+            disabled: repairing === true,
+            onClick: () => {
+              setRepairing(true)
+              void api('reminders.repair', {})
+                .then(result => {
+                  setNotice({
+                    text: T('已恢复 {n} 条到期提醒', { n: result?.repaired ?? 0 }),
+                    todo: null,
+                    previous: null,
+                  })
+                })
+                .catch(cause => setError(cause instanceof Error ? cause.message : String(cause)))
+                .finally(() => {
+                  setRepairing(false)
+                  void load()
+                })
+            },
+          }, repairing === true ? T('修复中…') : T('重新启用'))),
 
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
           h(ViewTabs, { view, onChange: setView }),
