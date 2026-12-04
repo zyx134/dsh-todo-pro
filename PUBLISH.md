@@ -58,6 +58,30 @@ parseMarketIndex(index, 'https://your-host/index.json')   // 不通过会抛错�
 
 - **无 npm 登录**：`npm whoami` → `ENEEDAUTH`（当前 registry 是 `registry.npmmirror.com`）
 
+## 版本与索引同步
+
+`docs/index.json` 里的 `version` 和 `publishTimestamp` 必须与 npm 上的真实版本一致，
+否则市场会显示错误的版本或发布时间。用脚本维护：
+
+```bash
+npm run verify:index          # 只检查，不一致时退出码 1（可放 CI）
+npm run sync-index            # 同步：版本取 package.json，时间取 npm（未发布则取当前）
+npm run sync-index -- --stamp 1796349252   # 手动指定时间
+```
+
+**`postpublish` 已挂上**：`npm publish` 成功后自动跑一次同步，
+此时 npm 已知道确切发布时间，索引的 `publishTimestamp` 会被校正。
+
+完整的发布循环：
+
+```bash
+npm version patch    # 或 minor / major
+npm publish --access public
+git add docs/index.json package.json
+git commit -m "release $(node -p 'require("./package.json").version')"
+git push
+```
+
 ## 步骤
 
 ### 走 npm
