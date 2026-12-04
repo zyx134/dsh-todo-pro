@@ -176,7 +176,7 @@ AI 的产出写进 `summary` 字段，**不污染** `notes`：
 
 ## 界面
 
-八个视图，同一份数据：
+十个视图，同一份数据：
 
 | 视图 | 说明 |
 |---|---|
@@ -188,6 +188,8 @@ AI 的产出写进 `summary` 字段，**不污染** `notes`：
 | **按项目** | 同上，按项目分组 |
 | **甘特** | 任务时间条 + 今天竖线 |
 | **报表** | 11 张图表 |
+| **周报** | 本周工作日（周一~周五）的总结文档 |
+| **月报** | 本月整月（1 号~月末）的总结文档 |
 
 **报表 11 张**：状态分布、项目完成率、负责人负载、负责人完成、创建 vs 完成趋势、
 优先级分布、逾期统计、**未排期统计**、到期热力、类型分布、预估 vs 实际。
@@ -202,6 +204,32 @@ AI 的产出写进 `summary` 字段，**不污染** `notes`：
 [表单](docs/wireframes/06-form.svg) ·
 [任务详情](docs/wireframes/10-task-detail-ai.svg) ·
 [派发](docs/wireframes/11-smart-dispatch.svg)
+
+### 周报 / 月报
+
+「周报」「月报」两个视图把待办数据聚合成一份可复制的文档：
+
+- **周报**：本周**工作日**（周一 ~ 周五）已完成的任务 + 当前进行中/待验收 + 本期逾期
+- **月报**：本月**整月**（1 号 ~ 月末），统计口径相同
+- 按**项目分组**，条目按项目内序号排列，格式贴近手写周报
+- 右侧文档按 Markdown **富文本渲染**，可一键复制
+
+**可配置项**（保存后长期生效）：
+
+| 配置 | 作用 |
+|---|---|
+| 标题 | 周报 / 月报各自的标题文案 |
+| 字数上限 | 全文预算；超出时从末尾省略并注明 |
+| 每项字数 | 单条标题的截断长度 |
+| 含进行中 / 含逾期 / 含备注 / 显示状态 | 四个开关，控制内容与详略 |
+| 开头语 / 结尾语 | 固定文案 |
+| 补充条目 | 每行一条 `项目 | 内容`，用于**待办里没有的工作** |
+
+补充条目是你提到的关键需求：周报里有不少工作没进待办，用它补进来，和待办数据
+合并后按项目统一分组。
+
+**逾期只统计本期内该交付的**：截止时间落在本期且已过。月报不会把上个月遗留的逾期
+带进来，周报也不会带上一周的。
 
 ### 详情
 
@@ -279,12 +307,26 @@ AI 的产出写进 `summary` 字段，**不污染** `notes`：
 
 ### 安装
 
+**从 npm**（推荐）：
+
+```bash
+dsh plugin install dsh-todo-pro
+```
+
+**从插件市场**：插件 → 实验性插件 → 打开「自定义插件索引」→「发现」→ 添加索引源：
+
+```
+https://zyx134.github.io/dsh-todo-pro/index.json
+```
+
+**其它方式**：
+
 ```bash
 # 本地目录（开发时）
 dsh plugin install link:/path/to/dsh-todo-plugin
 
 # 已打包的分发
-dsh plugin install /path/to/dsh-todo-pro-0.1.0.tgz
+dsh plugin install /path/to/dsh-todo-pro-0.1.7.tgz
 ```
 
 改完代码后重载：
@@ -369,6 +411,7 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 版本 | 主要变化 |
 |---|---|
+| **0.1.8** | 新增周报 / 月报视图：周报覆盖本周工作日（周一~周五）、月报覆盖整月（1 号~月末），按项目分组并渲染成可复制文档；逾期只统计本期内该交付的；支持标题、字数上限、每项字数、内容开关、开头/结尾语与补充条目等配置 |
 | **0.1.7** | 新增待办详情视图（列表/看板/周/月/甘特均可点开），执行摘要按 Markdown 富文本渲染并可单独弹窗查看；修正存储中被转义成字面 `\n` 的换行；修复需求人筛选下拉显示存储键 `__self__` |
 | **0.1.6** | 修复「新建会话」实际复用共享会话且丢失工作区；每个自动化任务独占一个会话；提醒被停止时自动重新启用；工作区匹配同时看项目名，并加入三条防误判规则 |
 | **0.1.5** | README 支持中英文；提交信息自动从改动生成、强制英文与 Conventional Commits（commit-msg 钩子）；发布前必须写中英双份变更记录；新增开发历程文档 `docs/DEVELOPMENT.md` |
@@ -386,7 +429,7 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 文档 | 内容 |
 |---|---|
-| [开发历程](docs/DEVELOPMENT.md) | 设计取舍、六个迭代阶段、**17 个真实踩过的坑**、方法论 |
+| [开发历程](docs/DEVELOPMENT.md) | 设计取舍、六个迭代阶段、**19 个真实踩过的坑**、方法论 |
 | [发布指南](docs/PUBLISH.md) | 一键发布、市场索引、GitHub Pages 部署 |
 
 
@@ -568,7 +611,7 @@ The AI's output goes into `summary`, never into `notes`:
 
 ## Interface
 
-Eight views over the same data:
+Ten views over the same data:
 
 | View | What it shows |
 |---|---|
@@ -580,6 +623,8 @@ Eight views over the same data:
 | **By project** | The same, grouped by project |
 | **Gantt** | Task bars with a today line |
 | **Report** | 11 charts |
+| **Weekly report** | A summary document for this working week (Monday to Friday) |
+| **Monthly report** | A summary document for the whole month (the 1st to the last day) |
 
 **The 11 charts**: status split, project completion, owner load, owner completion, created vs completed trend, priority split, overdue summary, **unscheduled summary**, due heatmap, kind split, estimate vs actual.
 
@@ -593,6 +638,33 @@ Wireframes for the other views: [week](docs/wireframes/02-week.svg) ·
 [form](docs/wireframes/06-form.svg) ·
 [task detail](docs/wireframes/10-task-detail-ai.svg) ·
 [dispatch](docs/wireframes/11-smart-dispatch.svg)
+
+### Weekly / monthly reports
+
+Two views aggregate the todo data into a copyable document:
+
+- **Weekly**: tasks completed in this **working week** (Monday to Friday), plus what is in progress or in review, plus what slipped this period
+- **Monthly**: the same, over the **whole month** (the 1st through the last day)
+- Grouped **by project**, items numbered within each group, in the shape of a hand-written report
+- The document renders as **rich text** and copies with one click
+
+**Settings** (persisted once saved):
+
+| Setting | Effect |
+|---|---|
+| Title | The heading for the weekly and monthly document |
+| Max length | Whole-document budget; items are dropped from the end with a note |
+| Chars per item | How long one item's title may be |
+| Include in-progress / overdue / notes / status | Four switches for content and detail |
+| Intro / Outro | Fixed wording |
+| Extra items | One per line, `project | text`, for **work missing from the todo list** |
+
+Extra items are the point: a report usually mentions work that never became a todo. They merge
+with the todo data and share the same project grouping.
+
+**Overdue counts only this period's slipped work**: the due date must fall inside the period and
+already be past. A monthly report does not inherit last month's backlog, and a weekly report does
+not inherit the previous week's.
 
 ### Details
 
@@ -669,15 +741,26 @@ Domain version 2 declares `compatibleVersions: [1]`, so older data reads as-is.
 
 ### Install
 
+**From npm** (recommended):
+
+```bash
+dsh plugin install dsh-todo-pro
+```
+
+**From the plugin market**: Plugins → Experimental plugins → enable "Custom plugin index" → Discover → Add index source:
+
+```
+https://zyx134.github.io/dsh-todo-pro/index.json
+```
+
+**Other ways**:
+
 ```bash
 # Local directory, while developing
 dsh plugin install link:/path/to/dsh-todo-plugin
 
 # A packed release
-dsh plugin install /path/to/dsh-todo-pro-0.1.5.tgz
-
-# From npm
-dsh plugin install dsh-todo-pro
+dsh plugin install /path/to/dsh-todo-pro-0.1.7.tgz
 ```
 
 Reload after editing the code:
@@ -757,6 +840,7 @@ Appending summaries to notes made "notes" both the request and the output, and i
 
 | Version | Changes |
 |---|---|
+| **0.1.8** | Added weekly and monthly report views: the weekly covers the working week (Monday to Friday), the monthly the whole month (the 1st to the last day); grouped by project and rendered as a copyable document, with overdue limited to this period; supports a title, a character budget, per-item length, content switches, intro/outro wording, and extra items |
 | **0.1.7** | Added a todo detail view, reachable from the list and every chart view, with the run summary rendered as Markdown rich text and openable in a dialog of its own; literal `\n` escapes left by storage now become real line breaks; fixed the requester filter showing the stored `__self__` key |
 | **0.1.6** | Fixed "New session" quietly reusing the shared session and dropping the workspace; each automation owns its own Session, so archiving one affects only its own reminder; a stopped reminder is re-armed automatically; workspace matching now considers the project name, with three rules against false matches |
 | **0.1.5** | README is bilingual; commit messages are generated from the diff and enforced as English Conventional Commits (commit-msg hook); a bilingual changelog entry is required before publishing; added the development log `docs/DEVELOPMENT.md` |
