@@ -178,6 +178,11 @@ window.__ModuleLoader__.load({
       '{n} 条到期提醒已被停止（通常是承载它的会话被归档了），到期不会通知。':
         '{n} reminder(s) were stopped — usually because the session carrying them was archived — so nothing will fire when they come due.',
       '重新启用': 'Re-enable', '修复中…': 'Repairing…',
+      '待办详情': 'Todo details', '查看完整摘要 ›': 'Read the full summary ›',
+      '打开完整摘要': 'Open the full summary',
+      '创建时间': 'Created', '派发记录': 'Dispatches', '预估工时': 'Estimate',
+      '还没有摘要': 'No summary yet',
+      '{n} 分钟': '{n} min',
       '已恢复 {n} 条到期提醒': 'Restored {n} reminder(s)',
       '全部截止': 'Any due date', '按截止时间筛选': 'Filter by due date',
       '未设置截止': 'No due date', '占未完成': 'of open work',
@@ -273,7 +278,7 @@ window.__ModuleLoader__.load({
      * Build tag of the client bundle. It is rendered in the panel so a stale
      * browser module is visible at a glance instead of being guessed at.
      */
-    const BUILD = 'b71'
+    const BUILD = 'b75'
     const STATUS_TONE = {
       todo: 'idle',
       doing: 'warn',
@@ -382,6 +387,7 @@ window.__ModuleLoader__.load({
         background: 'var(--dsw-alias-brand-primary)',
         display: 'inline-block',
       },
+      rowOpen: { cursor: 'pointer' },
       row: {
         display: 'flex',
         alignItems: 'center',
@@ -1045,6 +1051,8 @@ window.__ModuleLoader__.load({
           }
           if (event.key !== 'Enter') return
           if (current.busy === true) return
+          // A dialog with a custom footer has no single primary action to run.
+          if (current.footer !== undefined) return
           const tag = event.target?.tagName
           if (tag === 'TEXTAREA') return
           if (tag === 'BUTTON' || tag === 'A') return
@@ -1067,15 +1075,19 @@ window.__ModuleLoader__.load({
           'aria-label': props.title,
           style: { ...css.dialog, outline: 'none' },
         },
-          h('div', { style: { fontSize: 15, fontWeight: 600, marginBottom: 12 } }, props.title),
+          props.titleNode !== undefined
+            ? props.titleNode
+            : h('div', { style: { fontSize: 15, fontWeight: 600, marginBottom: 12 } }, props.title),
           props.body,
-          h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 } },
-            h('button', { style: css.ghost, className: 'dsh-todo-quiet', onClick: props.onClose }, props.cancelText ?? T('取消')),
-            h('button', {
-              style: css.primary,
-              disabled: props.busy === true,
-              onClick: props.onConfirm,
-            }, props.confirmText ?? T('确定')))))
+          props.footer !== undefined
+            ? props.footer
+            : h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 } },
+              h('button', { style: css.ghost, className: 'dsh-todo-quiet', onClick: props.onClose }, props.cancelText ?? T('取消')),
+              h('button', {
+                style: css.primary,
+                disabled: props.busy === true,
+                onClick: props.onConfirm,
+              }, props.confirmText ?? T('确定')))))
     }
 
     /** The post-dispatch confirmation body. */
@@ -1464,6 +1476,305 @@ window.__ModuleLoader__.load({
         }, h(IconTrash), T('删除')))
     }
 
+    /** One labelled value in the detail panel's metadata grid. */
+    function DetailField(props) {
+      if (props.value === null || props.value === undefined || props.value === '') return null
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 } },
+        h('span', { style: { fontSize: 10.5, color: 'var(--dsw-alias-label-secondary)' } }, props.label),
+        h('span', {
+          style: {
+            fontSize: 12.5,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            color: props.tone ?? 'var(--dsw-alias-label-primary)',
+          },
+          title: typeof props.value === 'string' ? props.value : undefined,
+        }, props.children ?? props.value))
+    }
+
+    /** One titled section of the detail panel. */
+    function DetailSection(props) {
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+        h('div', {
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 10.5,
+            fontWeight: 600,
+            letterSpacing: '0.04em',
+            color: 'var(--dsw-alias-label-secondary)',
+            textTransform: 'uppercase',
+          },
+        }, props.title),
+        props.children)
+    }
+
+    /**
+     * The full record of one todo, read-only.
+     *
+     * The list shows a compressed row; this is where the whole requirement lives —
+     * dates, people, notes, subtasks, dispatch history — plus the entry points for
+     * every other action, so nothing needs a second lookup.
+     */
+    function DetailBody(props) {
+      const { todo, project, requester, assignee, children, dispatches, onOpenSummary, onEdit, onHistory, onToggleChild } = props
+      const day = typeof todo.endAt === 'string' ? todo.endAt.slice(0, 10) : ''
+      const start = typeof todo.startAt === 'string' ? todo.startAt.slice(0, 10) : ''
+      const overdue = day !== '' && day < ymd(new Date()) && todo.status !== 'done' && todo.status !== 'closed'
+      const hasSummary = (todo.summary ?? '') !== ''
+      const doneChildren = children.filter(item => item.done).length
+      const recurrence = todo.recurrence
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14, maxHeight: '64vh', overflowY: 'auto', paddingRight: 2 } },
+        // Hero: the title carries the most weight, the state sits beside it.
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 7 } },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+            h(StatusChip, { status: todo.status, onChange: props.onStatus }),
+            h(Chip, {
+              style: {
+                color: todo.priority === 'P0' ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-secondary)',
+                fontWeight: 600,
+              },
+            }, todo.priority),
+            h(Chip, null, T(TYPE_LABEL[todo.type ?? 'task'] ?? todo.type)),
+            day === '' && h(Chip, { style: { color: 'var(--dsw-alias-label-secondary)' } }, T('未排期')),
+            overdue && h(Chip, { style: { color: 'var(--dsw-alias-state-error-primary)' } }, T('已逾期'))),
+          h('div', {
+            style: {
+              fontSize: 16,
+              fontWeight: 600,
+              lineHeight: 1.45,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+            },
+          }, todo.title)),
+
+        h('div', {
+          style: {
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
+            gap: 12,
+            padding: '12px 14px',
+            borderRadius: 10,
+            background: 'var(--dsw-alias-bg-layer-2)',
+          },
+        },
+          h(DetailField, { label: T('所属项目'), value: project?.name ?? T('无项目') }),
+          h(DetailField, { label: T('需求人'), value: requester === undefined ? '' : entityName(requester) }),
+          h(DetailField, { label: T('负责人'), value: assignee === undefined ? T('未指派') : entityName(assignee) }),
+          h(DetailField, { label: T('开始时间'), value: start }),
+          h(DetailField, {
+            label: T('截止时间'),
+            value: day,
+            tone: overdue ? 'var(--dsw-alias-state-error-primary)' : undefined,
+          }),
+          h(DetailField, { label: T('预估工时'), value: todo.estimateMinutes === null || todo.estimateMinutes === undefined ? '' : T('{n} 分钟', { n: todo.estimateMinutes }) }),
+          recurrence !== null && recurrence !== undefined && h(DetailField, {
+            label: T('循环'),
+            value: `${T(FREQ_LABEL[recurrence.freq] ?? recurrence.freq)} / ${recurrence.interval}`,
+          }),
+          h(DetailField, {
+            label: T('创建时间'),
+            value: typeof todo.createdAt === 'string' ? todo.createdAt.slice(0, 16).replace('T', ' ') : '',
+          })),
+
+        // The summary gets its own card, and its own dialog: it is the AI's output,
+        // read on its own rather than skimmed next to the request.
+        hasSummary && h(DetailSection, { title: T('执行摘要') },
+          h('button', {
+            type: 'button',
+            className: 'dsh-todo-summary-card',
+            style: {
+              display: 'block',
+              width: '100%',
+              textAlign: 'left',
+              padding: '11px 13px',
+              borderRadius: 10,
+              border: '1px solid var(--dsw-alias-border-l1)',
+              borderLeft: '3px solid var(--dsw-alias-state-success-primary)',
+              background: 'var(--dsw-alias-bg-layer-1)',
+              color: 'var(--dsw-alias-label-primary)',
+              fontSize: 12.5,
+              lineHeight: 1.65,
+              cursor: 'pointer',
+              wordBreak: 'break-word',
+            },
+            title: T('打开完整摘要'),
+            onClick: () => onOpenSummary(todo),
+          },
+            // A fixed height gives the gist and keeps the dialog from growing with
+            // the summary; the whole document is one click away.
+            h('div', {
+              style: {
+                maxHeight: 116,
+                overflow: 'hidden',
+                maskImage: 'linear-gradient(to bottom, #000 72%, transparent 100%)',
+                WebkitMaskImage: 'linear-gradient(to bottom, #000 72%, transparent 100%)',
+              },
+            }, h(RichText, { text: todo.summary, keyPrefix: 'card' })),
+            h('span', {
+              style: {
+                display: 'block',
+                marginTop: 8,
+                fontSize: 11,
+                color: 'var(--dsw-alias-brand-primary)',
+                fontWeight: 600,
+              },
+            }, T('查看完整摘要 ›')))),
+
+        (todo.notes ?? '') !== '' && h(DetailSection, { title: T('备注') },
+          h('div', {
+            style: {
+              padding: '10px 12px',
+              borderRadius: 9,
+              background: 'var(--dsw-alias-bg-layer-2)',
+              fontSize: 12.5,
+              lineHeight: 1.7,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+            },
+          }, todo.notes)),
+
+        children.length > 0 && h(DetailSection, {
+          title: T('子任务 {done}/{total}', { done: doneChildren, total: children.length }),
+        },
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+            ...children.map(child => h('label', {
+              key: child.id,
+              style: { display: 'flex', alignItems: 'center', gap: 8, padding: '3px 2px', fontSize: 12.5, cursor: 'pointer' },
+            },
+              h('input', {
+                type: 'checkbox',
+                checked: child.done === true,
+                style: { margin: 0, cursor: 'pointer' },
+                onChange: () => onToggleChild(child),
+              }),
+              h('span', {
+                style: child.done ? { textDecoration: 'line-through', opacity: 0.6 } : {},
+              }, child.title))))),
+
+        (todo.fileRefs ?? []).length > 0 && h(DetailSection, { title: T('关联文件') },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 5 } },
+            ...todo.fileRefs.map(file => h(Chip, { key: file, style: { fontFamily: 'ui-monospace, monospace' } }, file)))),
+
+        (todo.tags ?? []).length > 0 && h(DetailSection, { title: T('标签') },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 5 } },
+            ...todo.tags.map(tag => h(Chip, { key: tag }, `#${tag}`)))),
+
+        dispatches.length > 0 && h(DetailSection, { title: T('派发记录') },
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+            ...dispatches.slice(-3).reverse().map(entry => h('div', {
+              key: entry.id,
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 10px',
+                borderRadius: 8,
+                background: 'var(--dsw-alias-bg-layer-2)',
+                fontSize: 11.5,
+                color: 'var(--dsw-alias-label-secondary)',
+              },
+            },
+              h(IconPlay),
+              h('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                String(entry.sessionId)),
+              h('span', null, typeof entry.at === 'string' ? entry.at.slice(5, 16).replace('T', ' ') : ''))))))
+    }
+
+    /** The detail dialog: the full record plus every action on it. */
+    function DetailModal(props) {
+      const todo = props.todo
+      return h(Modal, {
+        title: T('待办详情'),
+        onClose: props.onClose,
+        onConfirm: props.onClose,
+        titleNode: h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 } },
+          h('span', { style: { fontSize: 13, fontWeight: 600, flex: 1 } }, T('待办详情')),
+          h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, todo.id.slice(0, 8))),
+        body: h(DetailBody, {
+          todo,
+          project: props.project,
+          requester: props.requester,
+          assignee: props.assignee,
+          children: props.children,
+          dispatches: todo.dispatches ?? [],
+          onStatus: props.onStatus,
+          onOpenSummary: props.onOpenSummary,
+          onToggleChild: props.onToggleChild,
+          onEdit: props.onEdit,
+          onHistory: props.onHistory,
+        }),
+        footer: h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 16, flexWrap: 'wrap' } },
+          h('button', {
+            className: 'dsh-todo-solid',
+            style: ui.actionPrimary,
+            onClick: () => props.onDispatch(todo),
+          }, h(IconPlay), todo.status === 'doing' ? T('继续') : T('开始执行')),
+          h('button', {
+            className: 'dsh-todo-quiet',
+            style: ui.actionQuiet,
+            onClick: () => props.onEdit(todo),
+          }, h(IconPencil), T('编辑')),
+          h('button', {
+            className: 'dsh-todo-quiet',
+            style: ui.actionQuiet,
+            onClick: () => props.onHistory(todo),
+          }, h(IconClock), T('历史')),
+          h('span', { style: { flex: 1 } }),
+          h('button', {
+            style: { ...css.ghost, height: 30 },
+            className: 'dsh-todo-quiet',
+            onClick: props.onClose,
+          }, T('关闭'))),
+      })
+    }
+
+    /** The summary dialog: the AI's output, read on its own. */
+    function SummaryModal(props) {
+      return h(Modal, {
+        title: T('执行摘要'),
+        onClose: props.onClose,
+        onConfirm: props.onClose,
+        titleNode: h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 } },
+          h('span', { style: { fontSize: 13, fontWeight: 600, flex: 1 } }, T('执行摘要')),
+          h('span', {
+            style: {
+              fontSize: 11,
+              color: 'var(--dsw-alias-label-secondary)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              maxWidth: 340,
+            },
+          }, props.title)),
+        body: h(SummaryBody, { summary: props.summary }),
+        footer: h('div', { style: { display: 'flex', justifyContent: 'flex-end', marginTop: 16 } },
+          h('button', {
+            style: { ...css.ghost, height: 30 },
+            className: 'dsh-todo-quiet',
+            onClick: props.onClose,
+          }, T('关闭'))),
+      })
+    }
+
+    /** The whole execution summary, rendered from its Markdown. */
+    function SummaryBody(props) {
+      return h('div', {
+        style: {
+          maxHeight: '58vh',
+          overflowY: 'auto',
+          padding: '13px 15px',
+          borderRadius: 10,
+          borderLeft: '3px solid var(--dsw-alias-state-success-primary)',
+          background: 'var(--dsw-alias-bg-layer-2)',
+          fontSize: 13,
+          wordBreak: 'break-word',
+        },
+      }, h(RichText, { text: props.summary, keyPrefix: 'sum' }))
+    }
+
     /**
      * Component-local stylesheet: hover feedback needs `:hover`, which inline
      * styles cannot express. Rendering it as an element means unmounting the
@@ -1481,6 +1792,354 @@ window.__ModuleLoader__.load({
         '.dsh-todo-solid:hover { filter: brightness(1.07); }',
         '.dsh-todo-solid:active { filter: brightness(0.96); }',
       ].join('\n'))
+    }
+
+    // ---- Rich text -------------------------------------------------------
+    //
+    // The execution summary is written by an agent, so it arrives as Markdown:
+    // headings, lists, fenced code, inline emphasis. Showing it as preformatted
+    // text preserved the newlines but threw away the structure, which is why a
+    // long summary read as a wall of line breaks. This renders it, without
+    // adding a dependency and without ever building HTML from the text.
+
+    /** Inline-code look, shared by every rich block. */
+    const RICH = {
+      code: {
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+        fontSize: '0.92em',
+        padding: '1px 5px',
+        borderRadius: 5,
+        background: 'var(--dsw-alias-bg-layer-2)',
+      },
+      block: {
+        padding: '9px 12px',
+        borderRadius: 8,
+        background: 'var(--dsw-alias-bg-layer-2)',
+        overflowX: 'auto',
+        margin: 0,
+      },
+    }
+
+    /**
+     * Render inline Markdown as nodes.
+     *
+     * Handles code spans, bold, italic, strikethrough and links. Anything else is
+     * text, so a summary can never inject markup: no HTML is ever parsed.
+     * @param text - one line of Markdown.
+     * @param keyPrefix - stable key prefix for the produced nodes.
+     * @returns the inline nodes.
+     */
+    function richInline(text, keyPrefix = 'i') {
+      const out = []
+      let buffer = ''
+      let index = 0
+      let n = 0
+      const flush = () => {
+        if (buffer !== '') { out.push(buffer); buffer = '' }
+      }
+      const push = node => { flush(); n += 1; out.push(node) }
+      while (index < text.length) {
+        const char = text[index]
+        // Code span: the backtick content is literal.
+        if (char === '`') {
+          const end = text.indexOf('`', index + 1)
+          if (end > index) {
+            push(h('code', { key: `${keyPrefix}c${n}`, style: RICH.code }, text.slice(index + 1, end)))
+            index = end + 1
+            continue
+          }
+        }
+        // Bold, then italic; a double marker must be tested first.
+        if (char === '*' || char === '_') {
+          const doubled = text.startsWith(char + char, index)
+          // An underscore inside a word is part of the word, not emphasis.
+          const wordy = char === '_' && /[A-Za-z0-9]/.test(text[index - 1] ?? '')
+          if (doubled && !wordy) {
+            const end = text.indexOf(char + char, index + 2)
+            if (end > index + 2) {
+              push(h('strong', { key: `${keyPrefix}s${n}` }, ...richInline(text.slice(index + 2, end), `${keyPrefix}s${n}`)))
+              index = end + 2
+              continue
+            }
+          }
+          if (!doubled && !wordy) {
+            const end = text.indexOf(char, index + 1)
+            if (end > index + 1) {
+              push(h('em', { key: `${keyPrefix}e${n}` }, ...richInline(text.slice(index + 1, end), `${keyPrefix}e${n}`)))
+              index = end + 1
+              continue
+            }
+          }
+        }
+        if (char === '~' && text.startsWith('~~', index)) {
+          const end = text.indexOf('~~', index + 2)
+          if (end > index + 2) {
+            push(h('del', { key: `${keyPrefix}d${n}` }, ...richInline(text.slice(index + 2, end), `${keyPrefix}d${n}`)))
+            index = end + 2
+            continue
+          }
+        }
+        if (char === '[') {
+          const link = /^\[([^\]]*)\]\(([^)\s]+)\)/.exec(text.slice(index))
+          if (link !== null) {
+            const href = safeHref(link[2])
+            if (href !== null) {
+              push(h('a', {
+                key: `${keyPrefix}a${n}`,
+                href,
+                target: '_blank',
+                rel: 'noreferrer noopener',
+                style: { color: 'var(--dsw-alias-brand-primary)', textDecoration: 'underline' },
+              }, ...richInline(link[1], `${keyPrefix}a${n}`)))
+            } else {
+              // A refused scheme stays visible as text rather than becoming a link.
+              push(link[0])
+            }
+            index += link[0].length
+            continue
+          }
+        }
+        buffer += char
+        index += 1
+      }
+      flush()
+      return out
+    }
+
+    /**
+     * Accept only schemes that cannot execute.
+     * @param url - the destination as written.
+     * @returns a usable href, or null when it must not become a link.
+     */
+    function safeHref(url) {
+      const text = String(url ?? '').trim()
+      if (text === '') return null
+      if (/^(?:https?:|mailto:)/i.test(text)) return text
+      if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return null
+      return text
+    }
+
+    /**
+     * Split Markdown into block nodes.
+     *
+     * Blank lines separate blocks, so a summary written with a stray blank line
+     * between every sentence no longer produces a column of gaps; a single newline
+     * inside a paragraph stays a line break, because agents use it that way.
+     * @param text - the Markdown source.
+     * @param keyPrefix - stable key prefix for the produced nodes.
+     * @returns the block nodes.
+     */
+    function richBlocks(text, keyPrefix = 'b') {
+      const lines = normalizeNewlines(text).split('\n')
+      const blocks = []
+      let index = 0
+      let key = 0
+      const nextKey = () => { key += 1; return `${keyPrefix}${key}` }
+      // A list or quote ends when a line stops belonging to it.
+      const isSpecial = line => /^\s*(#{1,6}\s|>|```|~~~|[-*+]\s|\d+[.)]\s|(?:-{3,}|\*{3,}|_{3,})\s*$)/.test(line)
+
+      while (index < lines.length) {
+        const line = lines[index]
+        if (/^\s*$/.test(line)) { index += 1; continue }
+
+        // Fenced code block.
+        const fence = /^\s*(`{3,}|~{3,})\s*([\w+#-]*)\s*$/.exec(line)
+        if (fence !== null) {
+          const marker = fence[1][0]
+          const body = []
+          index += 1
+          const closer = new RegExp(`^\\s*${marker === '`' ? '`' : '~'}{3,}\\s*$`)
+          while (index < lines.length && !closer.test(lines[index])) { body.push(lines[index]); index += 1 }
+          index += 1
+          blocks.push(h('pre', { key: nextKey(), style: RICH.block },
+            h('code', null, body.join('\n'))))
+          continue
+        }
+
+        // Heading.
+        const heading = /^\s*(#{1,6})\s+(.*)$/.exec(line)
+        if (heading !== null) {
+          const level = heading[1].length
+          blocks.push(h(`h${Math.min(level + 2, 6)}`, {
+            key: nextKey(),
+            style: {
+              fontSize: level <= 1 ? 15 : level === 2 ? 13.5 : 12.5,
+              fontWeight: 700,
+              margin: blocks.length === 0 ? '0 0 2px' : '8px 0 2px',
+              lineHeight: 1.5,
+            },
+          }, ...richInline(heading[2], `${keyPrefix}h${key}`)))
+          index += 1
+          continue
+        }
+
+        // Horizontal rule.
+        if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+          blocks.push(h('hr', {
+            key: nextKey(),
+            style: { border: 0, borderTop: '1px solid var(--dsw-alias-border-l1)', margin: '8px 0' },
+          }))
+          index += 1
+          continue
+        }
+
+        // Blockquote: recurse into the quoted text.
+        if (/^\s*>/.test(line)) {
+          const quoted = []
+          while (index < lines.length && (/^\s*>/.test(lines[index]) || (/^\s*$/.test(lines[index]) === false && quoted.length > 0 && !isSpecial(lines[index])))) {
+            quoted.push(lines[index].replace(/^\s*>\s?/, ''))
+            index += 1
+          }
+          blocks.push(h('blockquote', {
+            key: nextKey(),
+            style: {
+              margin: 0,
+              padding: '2px 0 2px 11px',
+              borderLeft: '3px solid var(--dsw-alias-border-l2)',
+              color: 'var(--dsw-alias-label-secondary)',
+            },
+          }, ...richBlocks(quoted.join('\n'), `${keyPrefix}q${key}`)))
+          continue
+        }
+
+        // Lists, with nesting by indentation.
+        const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line)
+        if (item !== null) {
+          const parsed = parseList(lines, index, keyPrefix, nextKey)
+          blocks.push(parsed.node)
+          index = parsed.next
+          continue
+        }
+
+        // Paragraph: consecutive plain lines, each kept on its own line.
+        const paragraph = []
+        while (index < lines.length && !/^\s*$/.test(lines[index]) && !isSpecial(lines[index])) {
+          paragraph.push(lines[index])
+          index += 1
+        }
+        if (paragraph.length > 0) {
+          const children = []
+          paragraph.forEach((text, at) => {
+            if (at > 0) children.push(h('br', { key: `br${key}-${at}` }))
+            children.push(...richInline(text, `p${key}-${at}`))
+          })
+          blocks.push(h('div', { key: nextKey(), style: { lineHeight: 1.72 } }, ...children))
+        } else {
+          // A line that looks special but matched nothing must not stall the loop.
+          blocks.push(h('div', { key: nextKey(), style: { lineHeight: 1.72 } }, ...richInline(line, `x${key}`)))
+          index += 1
+        }
+      }
+      return blocks
+    }
+
+    /**
+     * Parse one list, including its nested items.
+     * @param lines - every line of the source.
+     * @param start - index of the first item.
+     * @param keyPrefix - stable key prefix.
+     * @param nextKey - key allocator.
+     * @returns the list node and the index after it.
+     */
+    function parseList(lines, start, keyPrefix, nextKey) {
+      const first = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[start])
+      const baseIndent = first[1].length
+      const ordered = /^\d/.test(first[2])
+      const items = []
+      let index = start
+      while (index < lines.length) {
+        const match = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[index])
+        if (match === null) {
+          // A blank line inside a list is skipped while more items follow.
+          if (/^\s*$/.test(lines[index])) {
+            let probe = index + 1
+            while (probe < lines.length && /^\s*$/.test(lines[probe])) probe += 1
+            if (probe < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[probe])) { index = probe; continue }
+          }
+          break
+        }
+        const indent = match[1].length
+        if (indent < baseIndent) break
+        if (indent > baseIndent) {
+          // Deeper lines belong to the previous item.
+          const nested = parseList(lines, index, `${keyPrefix}n${items.length}`, nextKey)
+          const last = items[items.length - 1]
+          if (last !== undefined) last.children = [...(last.children ?? []), nested.node]
+          index = nested.next
+          continue
+        }
+        items.push({ text: match[3], children: [] })
+        index += 1
+      }
+      const node = h(ordered ? 'ol' : 'ul', {
+        key: nextKey(),
+        style: {
+          margin: '2px 0',
+          paddingLeft: ordered ? 20 : 18,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 2,
+        },
+      }, ...items.map((entry, at) => {
+        // A task list reads as a checklist, not as bracketed text.
+        const task = /^\[( |x|X)\]\s+(.*)$/.exec(entry.text)
+        const body = task !== null
+          ? [h('span', {
+            key: `t${at}`,
+            style: {
+              display: 'inline-block',
+              width: 12,
+              marginRight: 4,
+              color: task[1] === ' ' ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-state-success-primary)',
+              fontWeight: 700,
+            },
+          }, task[1] === ' ' ? '☐' : '☑'), ...richInline(task[2], `${keyPrefix}i${at}`)]
+          : richInline(entry.text, `${keyPrefix}i${at}`)
+        return h('li', { key: `li${at}`, style: { lineHeight: 1.7 } },
+          ...body,
+          ...(entry.children.length > 0 ? entry.children : []))
+      }))
+      return { node, next: index }
+    }
+
+    /**
+     * Turn a summary's line breaks into real ones.
+     *
+     * A summary that travelled through a JSON round-trip can hold the two
+     * characters `\n` instead of a line feed; such a text has no real newline at
+     * all, which is how a document ends up as one paragraph with visible slashes.
+     * @param text - the stored summary.
+     * @returns the text with real line breaks.
+     */
+    function normalizeNewlines(text) {
+      const raw = String(text ?? '').replace(/\r\n?/g, '\n')
+      if (raw.includes('\n')) return raw
+      return raw.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n').replace(/\\t/g, '  ')
+    }
+
+    /** Render one Markdown document as rich blocks. */
+    function RichText(props) {
+      return h('div', { style: { ...(props.style ?? {}) } }, ...richBlocks(props.text, props.keyPrefix ?? 'r'))
+    }
+
+    /**
+     * Strip Markdown to the words, for places that need one plain line: an
+     * attribute title, a preview, a log message.
+     * @param text - the Markdown source.
+     * @returns the text without markers, newlines folded to spaces.
+     */
+    function plainText(text) {
+      return normalizeNewlines(text)
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/`([^`]*)`/g, '$1')
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+        .replace(/^\s{0,3}>\s?/gm, '')
+        .replace(/^\s{0,3}[-*+]\s+/gm, '')
+        .replace(/^\s{0,3}\d+[.)]\s+/gm, '')
+        .replace(/[*_~]{1,3}/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
     }
 
     /** Display label of one work kind. */
@@ -1505,6 +2164,19 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The summary a history entry wrote, when it wrote one.
+     * @param entry - one history record.
+     * @returns the new summary text, or null.
+     */
+    function historySummaryText(entry) {
+      const changes = Array.isArray(entry?.meta?.changes) ? entry.meta.changes : []
+      const change = changes.find(item => item.field === 'summary')
+      if (change === undefined) return null
+      const value = typeof change.to === 'string' ? change.to : ''
+      return value === '' ? null : value
+    }
+
+    /**
      * Render one audit entry in the active locale. Entries saved before the
      * structured `meta` field existed fall back to their stored Chinese text.
      * @param entry - one history record.
@@ -1522,11 +2194,13 @@ window.__ModuleLoader__.load({
         const changes = Array.isArray(meta.changes) ? meta.changes : []
         if (changes.length === 0) return T('保存（无字段变化）')
         return changes
-          .map(change => T('{field} {from} → {to}', {
-            field: T(FIELD_LABEL[change.field] ?? change.field),
-            from: historyValue(change, change.from),
-            to: historyValue(change, change.to),
-          }))
+          .map(change => change.field === 'summary'
+            ? T('执行摘要已更新')
+            : T('{field} {from} → {to}', {
+              field: T(FIELD_LABEL[change.field] ?? change.field),
+              from: historyValue(change, change.from),
+              to: historyValue(change, change.to),
+            }))
           .join('; ') + via
       }
       return entry.detail ?? ''
@@ -1662,7 +2336,17 @@ window.__ModuleLoader__.load({
         },
         h('span', { style: { flex: '0 0 auto', color: 'var(--dsw-alias-label-secondary)', fontSize: 11 } }, shortTime(entry.at)),
         h('span', { style: { flex: '0 0 auto', color: tone(entry.action), fontWeight: 600 } }, historyActionLabel(entry.action)),
-        h('span', { style: { flex: 1, minWidth: 0, wordBreak: 'break-word' } }, historySummary(entry)))))
+        h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 } },
+          h('span', { style: { wordBreak: 'break-word' } }, historySummary(entry)),
+          historySummaryText(entry) !== null && h('div', {
+            style: {
+              padding: '7px 10px',
+              borderRadius: 7,
+              background: 'var(--dsw-alias-bg-layer-2)',
+              borderLeft: '2px solid var(--dsw-alias-state-success-primary)',
+              fontSize: 12,
+            },
+          }, h(RichText, { text: historySummaryText(entry), keyPrefix: `h${entry.id}` }))))))
     }
 
     /**
@@ -2603,6 +3287,8 @@ window.__ModuleLoader__.load({
       const [anchor, setAnchor] = useState(() => new Date())
       const [selectedDay, setSelectedDay] = useState(null)
       const [repairing, setRepairing] = useState(false)
+      const [detailId, setDetailId] = useState(null)
+      const [summaryId, setSummaryId] = useState(null)
 
       const load = useCallback(async () => {
         try {
@@ -2699,6 +3385,18 @@ window.__ModuleLoader__.load({
           return String(left.title).localeCompare(String(right.title))
         })
       }, [visible, today])
+
+      // The two read-only views are keyed by id, so a reload always shows the
+      // stored record rather than a copy captured when the dialog opened.
+      const detailTodo = useMemo(() => {
+        if (detailId === null) return null
+        return (data?.todos ?? []).find(todo => todo.id === detailId && todo.deletedAt == null) ?? null
+      }, [data, detailId])
+
+      const summaryTodo = useMemo(() => {
+        if (summaryId === null) return null
+        return (data?.todos ?? []).find(todo => todo.id === summaryId && todo.deletedAt == null) ?? null
+      }, [data, summaryId])
 
       const stats = useMemo(() => {
         const allTodos = data?.todos ?? []
@@ -3007,6 +3705,34 @@ window.__ModuleLoader__.load({
       }, [])
 
       /** Open one todo's audit trail. */
+      /** Show one todo's full record. */
+      const openDetail = useCallback(todo => {
+        setSummaryId(null)
+        setDetailId(todo.id)
+      }, [])
+
+      /** Show one todo's execution summary on its own. */
+      const openSummary = useCallback(todo => {
+        setSummaryId(todo.id)
+      }, [])
+
+      /** Tick one subtask from the detail panel. */
+      const toggleChild = useCallback(async child => {
+        const todo = (data?.todos ?? []).find(item => item.id === child.todoId)
+        if (todo === undefined) return
+        const siblings = (data?.subtasks ?? []).filter(item => item.todoId === child.todoId)
+        // `subtask.replace` rewrites the whole list: it needs every sibling, in
+        // order, with the toggled one flipped.
+        await mutate('subtask.replace', {
+          todoId: child.todoId,
+          items: siblings.map(item => ({
+            id: item.id,
+            text: item.text,
+            done: item.id === child.id ? !item.done : item.done,
+          })),
+        })
+      }, [data, mutate])
+
       const openHistory = useCallback(async todo => {
         setHistoryPanel({ todo, loading: true, entries: [], error: null })
         try {
@@ -3294,7 +4020,7 @@ window.__ModuleLoader__.load({
             onChange: event => setFilter({ ...filter, requesterId: event.target.value }),
           },
             h('option', { value: '' }, T('全部需求人')),
-            ...requesterOptions.map(item => h('option', { key: item.id, value: item.id }, item.name))),
+            ...requesterOptions.map(item => h('option', { key: item.id, value: item.id }, entityName(item)))),
           h('select', {
             style: css.input,
             value: filter.assigneeId,
@@ -3382,35 +4108,45 @@ window.__ModuleLoader__.load({
                   ? 'var(--dsw-alias-state-warn-primary)'
                   : 'var(--dsw-alias-label-secondary)'
               const finished = todo.status === 'done' || todo.status === 'closed'
-              return h('div', { key: todo.id, style: { ...css.row, ...(overdue ? { borderColor: 'var(--dsw-alias-state-error-primary)' } : {}) } },
+              return h('div', {
+                key: todo.id,
+                className: 'dsh-todo-row-open',
+                style: { ...css.row, ...css.rowOpen, ...(overdue ? { borderColor: 'var(--dsw-alias-state-error-primary)' } : {}) },
+                // The row itself is the way into the record; the controls inside it
+                // stop the click so they keep their own meaning.
+                onClick: () => openDetail(todo),
+              },
                 h('div', {
                   style: {
                     ...css.check,
                     ...(finished ? { background: 'var(--dsw-alias-state-success-primary)', borderColor: 'var(--dsw-alias-state-success-primary)' } : {}),
                   },
                   title: finished ? T('重新打开（回到待办）') : T('标记为已完成'),
-                  onClick: () => { void setStatus(todo) },
+                  onClick: event => { event.stopPropagation(); void setStatus(todo) },
                 }),
                 h('div', { style: css.rowMain },
                   h('div', { style: { ...css.rowTitle, ...(finished ? { textDecoration: 'line-through', opacity: 0.6 } : {}) } }, todo.title),
                   h('div', { style: css.rowMeta },
-                    h(StatusChip, {
-                      status: todo.status,
-                      onChange: next => { void setStatus(todo, next) },
-                    }),
+                    h('span', { onClick: event => event.stopPropagation() },
+                      h(StatusChip, {
+                        status: todo.status,
+                        onChange: next => { void setStatus(todo, next) },
+                      })),
                     project !== undefined && h(Chip, null, project.name),
                     requester !== undefined && h(Chip, null, T('需求 {name}', { name: entityName(requester) })),
                     assignee !== undefined && h(Chip, null, T('负责 {name}', { name: entityName(assignee) })),
                     h(Chip, { style: { color: todo.priority === 'P0' ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-secondary)' } }, todo.priority),
                     children.length > 0 && h(Chip, null, T('子任务 {done}/{total}', { done: doneChildren, total: children.length })),
                     (todo.summary ?? '') !== '' && h(Chip, {
-                      style: { color: 'var(--dsw-alias-state-success-primary)' },
-                      title: todo.summary,
+                      style: { color: 'var(--dsw-alias-state-success-primary)', cursor: 'pointer' },
+                      title: T('打开完整摘要'),
+                      onClick: event => { event.stopPropagation(); openSummary(todo) },
                     }, T('有摘要')),
                     day === ''
                       ? h(Chip, { style: { color: 'var(--dsw-alias-label-secondary)' } }, T('未排期'))
                       : h('span', { style: { color: tone } }, `${overdue ? T('已逾期 · ') : dueToday ? T('今日到期 · ') : ''}${day}`))),
-                h(RowActions, {
+                h('span', { onClick: event => event.stopPropagation() },
+                  h(RowActions, {
                   todo,
                   onDispatch: openDispatch,
                   onAccept: current => { void setStatus(current, 'done') },
@@ -3419,7 +4155,7 @@ window.__ModuleLoader__.load({
                   onHistory: openHistory,
                   onDuplicate: current => { void duplicateTodo(current) },
                   onRemove: current => { void mutate('remove', { id: current.id }) },
-                })
+                }))
               )
             }),
         ],
@@ -3428,17 +4164,17 @@ window.__ModuleLoader__.load({
           todos: visible,
           projectName: todo => maps.projects.get(todo.projectId)?.name ?? null,
           onMove: (id, status) => { void moveTodo(id, status) },
-          onOpen: openEdit,
+          onOpen: openDetail,
         }),
 
-        view === 'week' && h(WeekView, { todos: visible, anchor, onOpen: openEdit }),
+        view === 'week' && h(WeekView, { todos: visible, anchor, onOpen: openDetail }),
 
         view === 'month' && h(MonthView, {
           todos: visible,
           anchor,
           selectedDay,
           onSelectDay: setSelectedDay,
-          onOpen: openEdit,
+          onOpen: openDetail,
         }),
 
         view === 'person' && h(GroupView, {
@@ -3453,7 +4189,7 @@ window.__ModuleLoader__.load({
           emptyText: '没有可统计的项目',
         }),
 
-        view === 'gantt' && h(GanttView, { todos: visible, anchor, onOpen: openEdit }),
+        view === 'gantt' && h(GanttView, { todos: visible, anchor, onOpen: openDetail }),
 
         view === 'report' && h('div', {
           style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 },
@@ -3702,10 +4438,31 @@ window.__ModuleLoader__.load({
                   onChange: event => setEditor({ ...editor, draft: { ...editor.draft, summary: event.target.value } }),
                 }))),
             h('datalist', { id: 'todo-projects' }, ...projectOptions.map(item => h('option', { key: item.id, value: item.name }))),
-            h('datalist', { id: 'todo-requesters' }, ...requesterOptions.map(item => h('option', { key: item.id, value: item.name }))),
+            h('datalist', { id: 'todo-requesters' }, ...requesterOptions.map(item => h('option', { key: item.id, value: entityName(item) }))),
             h('datalist', { id: 'todo-assignees' }, ...assigneeOptions
               .map(item => h('option', { key: item.id, value: entityName(item) }))),
           ),
+        }),
+
+        detailTodo !== null && h(DetailModal, {
+          todo: detailTodo,
+          project: maps.projects.get(detailTodo.projectId),
+          requester: maps.requesters.get(detailTodo.requesterId),
+          assignee: maps.assignees.get(detailTodo.assigneeId),
+          children: maps.subtasksByTodo.get(detailTodo.id) ?? [],
+          onStatus: next => { void setStatus(detailTodo, next) },
+          onOpenSummary: openSummary,
+          onToggleChild: child => { void toggleChild(child) },
+          onEdit: todo => { setDetailId(null); openEdit(todo) },
+          onHistory: todo => { setDetailId(null); void openHistory(todo) },
+          onDispatch: todo => { setDetailId(null); openDispatch(todo) },
+          onClose: () => setDetailId(null),
+        }),
+
+        summaryTodo !== null && h(SummaryModal, {
+          title: summaryTodo.title,
+          summary: summaryTodo.summary,
+          onClose: () => setSummaryId(null),
         }),
 
         backupPanel !== null && h(Modal, {
