@@ -1,0 +1,84 @@
+{
+  "format": 1,
+  "title": {
+    "en": "My DSH plugins",
+    "zh": "我的 DSH 插件"
+  },
+  "description": {
+    "en": "Plugins published by me.",
+    "zh": "我发布的 DSH 插件。"
+  },
+  "metadata": {
+    "categories": {
+      "productivity": {
+        "title": {
+          "en": "Productivity",
+          "zh": "效率工具"
+        }
+      }
+    },
+    "labels": {
+      "task-management": {
+        "title": {
+          "en": "Task management",
+          "zh": "任务管理"
+        }
+      },
+      "ai-dispatch": {
+        "title": {
+          "en": "AI dispatch",
+          "zh": "AI 派发"
+        }
+      }
+    },
+    "sortKeys": {
+      "npm_weekly_downloads": {
+        "title": {
+          "en": "Weekly downloads",
+          "zh": "周下载量"
+        },
+        "order": "desc"
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-todo-pro",
+      "title": {
+        "en": "Todo items",
+        "zh": "待办事项"
+      },
+      "description": {
+        "en": "Requirement and task management: project, requester, owner, dates, acceptance, reminders; unscheduled tracking; dispatch to an AI session.",
+        "zh": "需求与任务管理：项目、需求人、负责人、起止时间、验收、自动化提醒；未排期识别；一键派发给 AI 会话执行。"
+      },
+      "icon": "icons/dsh-todo-pro.svg",
+      "author": "yixing",
+      "metadata": {
+        "category": "productivity",
+        "labels": [
+          "task-management",
+          "ai-dispatch"
+        ],
+        "sortKeys": {
+          "npm_weekly_downloads": null
+        }
+      },
+      "versions": [
+        {
+          "version": "0.1.1",
+          "publishTimestamp": 1796346444,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.0-rc.5"
+          }
+        }
+      ],
+      "repository": {
+        "url": "https://github.com/zyx134/dsh-todo-manager"
+      }
+    }
+  ]
+}

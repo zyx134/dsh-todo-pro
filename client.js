@@ -1,16 +1,16 @@
 /**
- * Client half of the `dsh-todo-manager` bundle.
+ * Client half of the `dsh-todo-pro` bundle.
  *
  * Renders the Todo settings page: a filterable task list grouped by urgency,
  * inline status changes, an edit/create drawer, and the one-click dispatch
  * panel that shows the automatically resolved workspace / session / files
  * before handing the task to an Agent.
  *
- * Data comes from the plugin's own fenced route (`/dsh-todo-manager/api`), so this
+ * Data comes from the plugin's own fenced route (`/dsh-todo-pro/api`), so this
  * module needs no Harness Client package import.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-todo-manager',
+  id: 'dsh-todo-pro',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
     const SELF_OWNER_KEY = '__self__'
 
     /** Locale namespace owned by this plugin's dictionaries. */
-    const LOCALE_NS = 'dsh-todo-manager'
+    const LOCALE_NS = 'dsh-todo-pro'
 
     /**
      * English rendering of every user-visible Chinese string. Chinese is the
@@ -269,7 +269,7 @@ window.__ModuleLoader__.load({
      * Build tag of the client bundle. It is rendered in the panel so a stale
      * browser module is visible at a glance instead of being guessed at.
      */
-    const BUILD = 'b67'
+    const BUILD = 'b68'
     const STATUS_TONE = {
       todo: 'idle',
       doing: 'warn',
@@ -281,7 +281,7 @@ window.__ModuleLoader__.load({
 
     /** POST one action to the plugin route and unwrap its envelope. */
     async function api(action, payload) {
-      const response = await fetch('/dsh-todo-manager/api', {
+      const response = await fetch('/dsh-todo-pro/api', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
@@ -3858,11 +3858,11 @@ window.__ModuleLoader__.load({
         // what previously took every slot registration down with it.
         try {
           const locale = ctx.locale
-          ctx.effect(() => locale.register(LOCALE_NS, { zh: DICT_ZH, en: DICT_EN }), 'dsh-todo-manager.dictionaries')
+          ctx.effect(() => locale.register(LOCALE_NS, { zh: DICT_ZH, en: DICT_EN }), 'dsh-todo-pro.dictionaries')
           translate = locale.bind(LOCALE_NS)
           ctx.effect(() => locale.subscribe(() => {
             for (const listener of localeListeners) listener()
-          }), 'dsh-todo-manager.locale-subscription')
+          }), 'dsh-todo-pro.locale-subscription')
         } catch (error) {
           // A profile without the locale service keeps the Chinese source text.
           ctx.logger?.warn?.(`dsh-todo: locale unavailable, using source text: ${String(error)}`)
@@ -3887,20 +3887,20 @@ window.__ModuleLoader__.load({
         // Center panel; the key is the sidebar entry id that dispatches to it.
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main',
-          key: 'dsh-todo-manager',
+          key: 'dsh-todo-pro',
           label: () => T('待办事项'),
         }, TodoPage))
         // Sidebar entry, ordered after Plugins (0) and Automation tasks (10).
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',
-          id: 'dsh-todo-manager',
+          id: 'dsh-todo-pro',
           order: 15,
           label: () => T('待办事项'),
         }, TodoPanelIcon))
         // Same page under Settings, for discoverability.
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
-          id: 'dsh-todo-manager',
+          id: 'dsh-todo-pro',
           order: 120,
           label: () => T('待办事项'),
         }, TodoSection))

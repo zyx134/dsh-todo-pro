@@ -1,9 +1,27 @@
 {
-  "name": "dsh-todo-manager",
+  "name": "dsh-todo-pro",
   "version": "0.1.1",
-  "private": true,
-  "type": "module",
   "description": "待办与需求管理：项目·需求人·负责人·起止时间·依赖·验收；未排期识别、自动化提醒、一键派发给 AI 执行",
+  "author": "zyx134",
+  "license": "MIT",
+  "homepage": "https://github.com/zyx134/dsh-todo-manager#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zyx134/dsh-todo-manager.git"
+  },
+  "bugs": {
+    "url": "https://github.com/zyx134/dsh-todo-manager/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "todo",
+    "task-management",
+    "requirement",
+    "ai-dispatch",
+    "reminder"
+  ],
+  "type": "module",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -18,6 +36,9 @@
     "docs",
     "icon.svg"
   ],
+  "engines": {
+    "dsh": ">=0.2.0-rc.5"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

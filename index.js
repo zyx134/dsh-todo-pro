@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto'
 
 /** Cordis plugin name. */
-export const name = 'dsh-todo-manager'
+export const name = 'dsh-todo-pro'
 
 /** Services required before this plugin may activate. */
 export const inject = ['storageDomain', 'tools', 'webServer']
@@ -24,7 +24,7 @@ export const inject = ['storageDomain', 'tools', 'webServer']
 const DOMAIN = 'dsh_todo'
 
 /** Route prefix of the panel API. */
-const API_PREFIX = '/dsh-todo-manager/api'
+const API_PREFIX = '/dsh-todo-pro/api'
 
 /** Todo lifecycle states. `in_review` is reached by the Agent; `done` only by a human. */
 const STATUSES = ['todo', 'doing', 'in_review', 'done', 'closed']
@@ -55,7 +55,7 @@ const ENTITY_KINDS = ['projects', 'requesters', 'assignees']
 const TABLES = ['todos', 'projects', 'requesters', 'assignees', 'subtasks', 'relations', 'history', 'settings']
 
 /** Build tag of the host half, echoed by `state` so a stale module is visible. */
-const HOST_BUILD = 'h105'
+const HOST_BUILD = 'h106'
 
 /** Newest history entries kept per todo. */
 const HISTORY_LIMIT = 100
@@ -2589,7 +2589,7 @@ export async function apply(ctx) {
   // order.
   ctx.inject(['commands'], commandCtx => commandCtx.effect(
     () => commandCtx.commands.register(command),
-    'dsh-todo-manager.todo-command',
+    'dsh-todo-pro.todo-command',
   ))
 
   // The schedule service may arrive by injection or simply be resolvable. A

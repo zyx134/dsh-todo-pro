@@ -1,4 +1,4 @@
-# 待办事项 · dsh-todo-manager
+# 待办事项 · dsh-todo-pro
 
 把「谁提的、谁做、什么时候要、做到哪一步」记清楚，并且**一键交给 AI 会话执行**。
 
@@ -255,13 +255,13 @@ AI 的产出写进 `summary` 字段，**不污染** `notes`：
 dsh plugin install link:/path/to/dsh-todo-plugin
 
 # 已打包的分发
-dsh plugin install /path/to/dsh-todo-manager-0.1.0.tgz
+dsh plugin install /path/to/dsh-todo-pro-0.1.0.tgz
 ```
 
 改完代码后重载：
 
 ```bash
-dsh plugin disable dsh-todo-manager && dsh plugin enable dsh-todo-manager
+dsh plugin disable dsh-todo-pro && dsh plugin enable dsh-todo-pro
 ```
 
 ### 入口
@@ -272,7 +272,7 @@ dsh plugin disable dsh-todo-manager && dsh plugin enable dsh-todo-manager
 ### 打包分发
 
 ```bash
-npm pack    # 产出 dsh-todo-manager-<version>.tgz
+npm pack    # 产出 dsh-todo-pro-<version>.tgz
 ```
 
 ---
@@ -343,4 +343,4 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 | **0.1.1** | 命令改名 `/todos`；移除「仅创建待办」；新增未排期状态与报表；执行摘要独立字段；共享会话；智能工作区匹配；合并含归档项；复制功能；一键清空回收站 |
 | 0.1.0 | 首个版本：CRUD、八视图、报表、派发、提醒、回收站、导入导出 |
 
-插件包名 `dsh-todo-manager`，存储域 `dsh_todo`（不变）。
+插件包名 `dsh-todo-pro`，存储域 `dsh_todo`（不变）。
