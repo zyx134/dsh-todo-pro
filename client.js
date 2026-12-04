@@ -85,6 +85,7 @@ window.__ModuleLoader__.load({
       '管理项目名称与默认工作区': 'Manage project names and default workspaces', '项目设置': 'Project settings',
       '聊天命令': 'Chat commands', '在对话里输入 /todos 完成 验收 新增': 'Use /todos in the chat to complete, review, or add items',
       '聊天命令已复制到剪贴板': 'Chat commands copied to the clipboard',
+      '已复制到剪贴板': 'Copied to the clipboard', '复制失败，请手动选择': 'Copy failed; select the text manually',
       '默认目录（不指定工作区）': 'Default directory (no workspace)',
       '空': 'empty', '（聊天命令）': ' (via chat)',
       '任务': 'Task', '缺陷': 'Defect', '新功能': 'Feature', '改进': 'Improvement',
@@ -183,6 +184,17 @@ window.__ModuleLoader__.load({
       '创建时间': 'Created', '派发记录': 'Dispatches', '预估工时': 'Estimate',
       '还没有摘要': 'No summary yet',
       '{n} 分钟': '{n} min',
+      '周报': 'Weekly report', '月报': 'Monthly report',
+      '字数上限': 'Max length', '每项字数': 'Chars per item',
+      '含进行中': 'Include in-progress', '含逾期': 'Include overdue',
+      '含备注': 'Include notes', '显示状态': 'Show status',
+      '开头语': 'Intro', '结尾语': 'Outro', '补充条目': 'Extra items',
+      '每行一条：项目 | 内容，用于待办里没有的工作': 'One per line: project | text, for work not in the list',
+      '生成报告': 'Generate', '生成中…': 'Generating…', '保存配置': 'Save settings',
+      '设置好文案后点「生成报告」。': 'Tune the wording, then press "Generate".',
+      '字': 'chars',
+      '完成 {n}': 'Done {n}', '进行中 {n}': 'In progress {n}',
+      '逾期 {n}': 'Overdue {n}', '补充 {n}': 'Extra {n}',
       '已恢复 {n} 条到期提醒': 'Restored {n} reminder(s)',
       '全部截止': 'Any due date', '按截止时间筛选': 'Filter by due date',
       '未设置截止': 'No due date', '占未完成': 'of open work',
@@ -278,7 +290,7 @@ window.__ModuleLoader__.load({
      * Build tag of the client bundle. It is rendered in the panel so a stale
      * browser module is visible at a glance instead of being guessed at.
      */
-    const BUILD = 'b75'
+    const BUILD = 'b76'
     const STATUS_TONE = {
       todo: 'idle',
       doing: 'warn',
@@ -2142,6 +2154,175 @@ window.__ModuleLoader__.load({
         .trim()
     }
 
+    // ---- Report document (weekly / monthly) --------------------------------
+
+    /** One labelled checkbox in the report settings. */
+    function ReportToggle(props) {
+      return h('label', {
+        style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' },
+      },
+        h('input', {
+          type: 'checkbox',
+          checked: props.checked === true,
+          style: { margin: 0, cursor: 'pointer' },
+          onChange: event => props.onChange(event.target.checked),
+        }),
+        props.label)
+    }
+
+    /** One number field in the report settings. */
+    function ReportNumber(props) {
+      return h('label', { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
+        h('span', null, props.label),
+        h('input', {
+          type: 'number',
+          min: props.min ?? 1,
+          max: props.max ?? 20000,
+          value: props.value,
+          style: { ...css.input, width: 120 },
+          onChange: event => props.onChange(Number(event.target.value)),
+        }))
+    }
+
+    /**
+     * The weekly / monthly report: settings on the left, the document on the right.
+     *
+     * The document is the same Markdown the detail panel renders, so headings,
+     * lists and emphasis come through; the settings drive the host, which decides
+     * what counts as done, in progress, or overdue for the chosen period.
+     */
+    function ReportDocBody(props) {
+      const cfg = props.cfg ?? {}
+      const doc = props.doc
+      const set = (key, value) => props.onChange({ ...cfg, [key]: value })
+      const headingKey = props.kind === 'monthly' ? 'monthlyHeading' : 'heading'
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+        h('div', {
+          style: {
+            display: 'grid',
+            gridTemplateColumns: '260px minmax(0, 1fr)',
+            gap: 12,
+            alignItems: 'start',
+          },
+        },
+          // Settings column.
+          h('div', {
+            style: {
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              padding: '12px 14px',
+              borderRadius: 10,
+              border: '1px solid var(--dsw-alias-border-l1)',
+              background: 'var(--dsw-alias-bg-layer-1)',
+            },
+          },
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('标题')),
+              h('input', {
+                value: cfg[headingKey] ?? '',
+                style: css.input,
+                onChange: event => set(headingKey, event.target.value),
+              })),
+            h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
+              h(ReportNumber, {
+                label: T('字数上限'), value: cfg.maxChars ?? 900, min: 120, max: 20000,
+                onChange: value => set('maxChars', value),
+              }),
+              h(ReportNumber, {
+                label: T('每项字数'), value: cfg.perItemChars ?? 80, min: 20, max: 500,
+                onChange: value => set('perItemChars', value),
+              })),
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10 } },
+              h(ReportToggle, { label: T('含进行中'), checked: cfg.includeDoing !== false, onChange: value => set('includeDoing', value) }),
+              h(ReportToggle, { label: T('含逾期'), checked: cfg.includeOverdue !== false, onChange: value => set('includeOverdue', value) }),
+              h(ReportToggle, { label: T('含备注'), checked: cfg.includeNotes === true, onChange: value => set('includeNotes', value) }),
+              h(ReportToggle, { label: T('显示状态'), checked: cfg.showStatus !== false, onChange: value => set('showStatus', value) })),
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('开头语')),
+              h('textarea', {
+                value: cfg.intro ?? '',
+                rows: 2,
+                style: { ...css.input, height: 'auto', padding: 7, resize: 'vertical', lineHeight: 1.6 },
+                onChange: event => set('intro', event.target.value),
+              })),
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('结尾语')),
+              h('textarea', {
+                value: cfg.outro ?? '',
+                rows: 2,
+                style: { ...css.input, height: 'auto', padding: 7, resize: 'vertical', lineHeight: 1.6 },
+                onChange: event => set('outro', event.target.value),
+              })),
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('补充条目')),
+              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', opacity: 0.8 } },
+                T('每行一条：项目 | 内容，用于待办里没有的工作')),
+              h('textarea', {
+                value: cfg.extraItems ?? '',
+                rows: 4,
+                style: { ...css.input, height: 'auto', padding: 7, resize: 'vertical', lineHeight: 1.6, fontFamily: 'inherit' },
+                onChange: event => set('extraItems', event.target.value),
+              })),
+            h('div', { style: { display: 'flex', gap: 8 } },
+              h('button', {
+                className: 'dsh-todo-solid',
+                style: ui.actionPrimary,
+                disabled: props.loading === true,
+                onClick: () => props.onGenerate(cfg),
+              }, props.loading === true ? T('生成中…') : T('生成报告')),
+              h('button', {
+                className: 'dsh-todo-quiet',
+                style: ui.actionQuiet,
+                disabled: props.loading === true,
+                onClick: () => props.onSave(cfg),
+              }, T('保存配置')))),
+
+          // Document column.
+          h('div', { style: { minWidth: 0 } },
+            doc === null
+              ? h('div', {
+                style: {
+                  padding: '32px 16px',
+                  textAlign: 'center',
+                  color: 'var(--dsw-alias-label-secondary)',
+                  fontSize: 12.5,
+                  borderRadius: 10,
+                  border: '1px dashed var(--dsw-alias-border-l1)',
+                },
+              }, T('设置好文案后点「生成报告」。'))
+              : h('div', {
+                style: {
+                  padding: '16px 18px',
+                  borderRadius: 10,
+                  border: '1px solid var(--dsw-alias-border-l1)',
+                  background: 'var(--dsw-alias-bg-layer-1)',
+                },
+              },
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 } },
+                  h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', flex: 1 } },
+                    `${doc.range?.fromDay ?? ''} ~ ${doc.range?.toDay ?? ''} · ${doc.charCount} ${T('字')}`),
+                  h('button', {
+                    className: 'dsh-todo-quiet',
+                    style: ui.actionQuiet,
+                    onClick: () => props.onCopy(doc.markdown),
+                  }, T('复制'))),
+                h(RichText, { text: doc.markdown, keyPrefix: 'rep' })))),
+        props.doc !== null && props.doc.stats !== undefined && h('div', {
+          style: {
+            display: 'flex',
+            gap: 16,
+            flexWrap: 'wrap',
+            fontSize: 11.5,
+            color: 'var(--dsw-alias-label-secondary)',
+          },
+        },
+          h('span', null, T('完成 {n}', { n: props.doc.stats.completed })),
+          h('span', null, T('进行中 {n}', { n: props.doc.stats.doing })),
+          h('span', null, T('逾期 {n}', { n: props.doc.stats.overdue })),
+          h('span', null, T('补充 {n}', { n: props.doc.stats.extras }))))
+    }
+
     /** Display label of one work kind. */
     const TYPE_LABEL = { task: '任务', defect: '缺陷', feature: '新功能', improvement: '改进' }
 
@@ -2541,6 +2722,8 @@ window.__ModuleLoader__.load({
       ['project', '按项目'],
       ['gantt', '甘特'],
       ['report', '报表'],
+      ['weekly', '周报'],
+      ['monthly', '月报'],
     ]
 
     /** Shared style of one view tab. */
@@ -3289,6 +3472,9 @@ window.__ModuleLoader__.load({
       const [repairing, setRepairing] = useState(false)
       const [detailId, setDetailId] = useState(null)
       const [summaryId, setSummaryId] = useState(null)
+      const [reportCfg, setReportCfg] = useState(null)
+      const [reportDoc, setReportDoc] = useState(null)
+      const [reportLoading, setReportLoading] = useState(false)
 
       const load = useCallback(async () => {
         try {
@@ -3732,6 +3918,59 @@ window.__ModuleLoader__.load({
           })),
         })
       }, [data, mutate])
+
+      /** Load the stored report settings once, so the form starts from them. */
+      const loadReportOptions = useCallback(async () => {
+        try {
+          const result = await api('report.options', {})
+          setReportCfg(result?.options ?? {})
+        } catch {
+          // The defaults are enough when the host refuses or the action is absent.
+          setReportCfg(current => current ?? {})
+        }
+      }, [])
+
+      useEffect(() => {
+        void loadReportOptions()
+      }, [loadReportOptions])
+
+      /** Build a report for the given kind and show it. */
+      const generateReport = useCallback(async (kind, options) => {
+        setReportLoading(true)
+        try {
+          const result = await api('report.build', { kind, options })
+          setReportDoc(result)
+          setReportCfg(result?.options ?? options)
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause))
+        } finally {
+          setReportLoading(false)
+        }
+      }, [])
+
+      /** Persist the settings, and use the generated document as feedback. */
+      const saveReportOptions = useCallback(async (kind, options) => {
+        setReportLoading(true)
+        try {
+          const result = await api('report.build', { kind, options, save: true })
+          setReportDoc(result)
+          setReportCfg(result?.options ?? options)
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause))
+        } finally {
+          setReportLoading(false)
+        }
+      }, [])
+
+      /** Put a generated report on the clipboard. */
+      const copyReport = useCallback(async markdown => {
+        try {
+          await navigator.clipboard.writeText(markdown)
+          setNotice({ text: T('已复制到剪贴板'), todo: null, previous: null })
+        } catch {
+          setNotice({ text: T('复制失败，请手动选择'), todo: null, previous: null })
+        }
+      }, [])
 
       const openHistory = useCallback(async todo => {
         setHistoryPanel({ todo, loading: true, entries: [], error: null })
@@ -4190,6 +4429,17 @@ window.__ModuleLoader__.load({
         }),
 
         view === 'gantt' && h(GanttView, { todos: visible, anchor, onOpen: openDetail }),
+
+        (view === 'weekly' || view === 'monthly') && h(ReportDocBody, {
+          kind: view,
+          cfg: reportCfg ?? {},
+          doc: reportDoc,
+          loading: reportLoading,
+          onChange: next => setReportCfg(next),
+          onGenerate: options => { void generateReport(view, options) },
+          onSave: options => { void saveReportOptions(view, options) },
+          onCopy: markdown => { void copyReport(markdown) },
+        }),
 
         view === 'report' && h('div', {
           style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 },
