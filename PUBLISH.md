@@ -19,12 +19,14 @@
 
 ## 当前状态
 
-本仓库 `market/` 下已生成**:可发布、且已通过官方校验器**的索引：
+本仓库 `docs/` 下已生成**可发布、且已通过官方校验器**的索引：
 
 ```
-market/
-├── index.json                     # format 1 索引
-└── icons/dsh-todo-pro.svg     # 图标（相对引用，换主机不用改）
+docs/
+├── index.json                  # format 1 索引
+├── icons/dsh-todo-pro.svg      # 图标（相对引用，换主机不用改）
+├── architecture.svg            # README 用的架构图
+└── wireframes/                 # README 用的线框图
 ```
 
 校验方式（与 DSH 内部同一份代码）：
@@ -72,7 +74,7 @@ npm publish --access public
 npm view <包名> version
 ```
 
-然后更新 `market/index.json` 的 `versions`，重新校验。
+然后更新 `docs/index.json` 的 `versions`，重新校验。
 
 ### 走 Git 源（推荐，避开命名冲突）
 
@@ -83,7 +85,7 @@ git tag v0.1.1 && git push --tags
 # 2. 取 commit SHA
 git rev-parse HEAD
 
-# 3. 把它填进 market/index.json 的 source.commit
+# 3. 把它填进 docs/index.json 的 source.commit
 node scripts/gen-index.mjs   # 或手改
 
 # 4. 校验
@@ -92,7 +94,7 @@ node scripts/gen-index.mjs --check
 
 ### 部署索引
 
-把 `market/` 整个目录传到任意静态主机：
+把 `docs/` 整个目录传到任意静态主机：
 
 - GitHub Pages / GitLab Pages
 - 对象存储（OSS / S3 + CDN）
@@ -101,11 +103,11 @@ node scripts/gen-index.mjs --check
 要求：**UTF-8 JSON、2xx、不重定向、≤128 MiB**。
 相对图标随目录一起传即可，不用改文件。
 
-仓库 Settings → Pages → Source 选 `main` 分支 **`/ (root)`**，则索引地址为：
+仓库 Settings → Pages → Source 选 `main` 分支 **`/docs`**，则索引地址为：
 
 ```
-https://zyx134.github.io/dsh-todo-pro/market/index.json
-https://zyx134.github.io/dsh-todo-pro/market/icons/dsh-todo-pro.svg
+https://zyx134.github.io/dsh-todo-pro/index.json
+https://zyx134.github.io/dsh-todo-pro/icons/dsh-todo-pro.svg
 ```
 
 ### 让用户订阅
@@ -113,7 +115,7 @@ https://zyx134.github.io/dsh-todo-pro/market/icons/dsh-todo-pro.svg
 1. 打开 **插件** 页
 2. **实验性插件** → 打开「**自定义插件索引**」
 3. 「已安装」旁边出现「**发现**」→ 点「添加索引源」
-4. 填入 `https://zyx134.github.io/dsh-todo-pro/market/index.json`
+4. 填入 `https://zyx134.github.io/dsh-todo-pro/index.json`
 5. 浏览 → 卡片 → 安装
 
 ---
