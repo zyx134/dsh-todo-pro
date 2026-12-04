@@ -55,7 +55,7 @@ const ENTITY_KINDS = ['projects', 'requesters', 'assignees']
 const TABLES = ['todos', 'projects', 'requesters', 'assignees', 'subtasks', 'relations', 'history', 'settings']
 
 /** Build tag of the host half, echoed by `state` so a stale module is visible. */
-const HOST_BUILD = 'h115'
+const HOST_BUILD = 'h121'
 
 /** Newest history entries kept per todo. */
 const HISTORY_LIMIT = 100
@@ -944,6 +944,262 @@ export async function apply(ctx) {
   }
 
 
+  // ---- Reports: weekly / monthly -------------------------------------------
+
+  /** Defaults for a generated report; every one is overridable in the panel. */
+  const REPORT_DEFAULTS = {
+    // Whole-document budget, in characters. Items are dropped from the end when
+    // the summary would exceed it.
+    maxChars: 900,
+    // One item is one sentence; a long title is cut here rather than wrapping.
+    perItemChars: 80,
+    includeDoing: true,
+    includeOverdue: true,
+    includeNotes: false,
+    showStatus: true,
+    heading: '周报',
+    monthlyHeading: '月报',
+    intro: '',
+    outro: '',
+    // Lines of `项目 | 内容`, for work done outside the todo list.
+    extraItems: '',
+  }
+
+  /**
+   * Merge stored options over the defaults, keeping only known keys with the
+   * right shape, so a hand-edited settings row cannot break a report.
+   * @param stored - whatever the settings table holds.
+   * @returns the effective options.
+   */
+  function reportOptions(stored) {
+    const merged = { ...REPORT_DEFAULTS }
+    if (stored === null || typeof stored !== 'object') return merged
+    for (const [key, fallback] of Object.entries(REPORT_DEFAULTS)) {
+      const value = stored[key]
+      if (value === undefined || value === null) continue
+      if (typeof fallback === 'number') {
+        const number = Number(value)
+        if (Number.isFinite(number) && number > 0) merged[key] = Math.min(Math.round(number), 20000)
+      } else if (typeof fallback === 'boolean') {
+        merged[key] = value === true
+      } else if (typeof value === 'string') {
+        merged[key] = value
+      }
+    }
+    return merged
+  }
+
+  /**
+   * The first and last instant of a reporting period.
+   *
+   * A week starts on Monday, the working week this is written for; a month starts
+   * on the first. Both end now, because a report is written before the period is
+   * over.
+   * @param kind - `weekly` or `monthly`.
+   * @param anchor - any instant inside the period.
+   * @returns the range as ISO strings.
+   */
+  function reportRange(kind, anchor) {
+    const base = anchor instanceof Date ? new Date(anchor.getTime()) : new Date(anchor ?? Date.now())
+    const start = new Date(base)
+    start.setHours(0, 0, 0, 0)
+    const end = new Date(start)
+    if (kind === 'monthly') {
+      // A month report covers the whole month: the first through the last day,
+      // so a report written early still names the period it belongs to.
+      start.setDate(1)
+      end.setTime(start.getTime())
+      end.setMonth(end.getMonth() + 1)
+      end.setDate(0)
+      end.setHours(23, 59, 59, 999)
+    } else {
+      // A week report covers the working week: Monday through Friday. Weekend
+      // work is not what the report is for, and a Friday-to-Sunday range would
+      // put work done next week into this week's report.
+      const offset = (start.getDay() + 6) % 7
+      start.setDate(start.getDate() - offset)
+      end.setTime(start.getTime())
+      end.setDate(end.getDate() + 4)
+      end.setHours(23, 59, 59, 999)
+    }
+    const ymd = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+    return { from: start.toISOString(), to: end.toISOString(), fromDay: ymd(start), toDay: ymd(end), start, end }
+  }
+
+  /**
+   * Cut a string to a budget, ending it with an ellipsis when it was longer.
+   * @param text - the text to cut.
+   * @param limit - maximum length.
+   * @returns the text, possibly shortened.
+   */
+  function clip(text, limit) {
+    const value = String(text ?? '').replace(/\s+/g, ' ').trim()
+    return value.length <= limit ? value : `${value.slice(0, Math.max(1, limit - 1))}…`
+  }
+
+  /**
+   * Parse the hand-written lines that carry work missing from the todo list.
+   * @param text - lines of `项目 | 内容` or a bare sentence.
+   * @returns items in document order.
+   */
+  function reportExtras(text) {
+    return String(text ?? '')
+      .split('\n')
+      .map(line => line.trim())
+      .filter(line => line !== '' && line.startsWith('#') === false)
+      .map(line => {
+        // The project is whichever side of a pipe or a full-width colon is present.
+        const piped = /^([^|｜]+)[|｜](.+)$/.exec(line)
+        if (piped !== null) return { project: piped[1].trim(), text: piped[2].trim() }
+        const colon = /^([^:：]{1,24})[:：]\s*(.+)$/.exec(line)
+        if (colon !== null) return { project: colon[1].trim(), text: colon[2].trim() }
+        return { project: '', text: line }
+      })
+  }
+
+  /**
+   * Build a weekly or monthly report from the todo data.
+   * @param payload - `kind`, optional `anchor`, optional `options` overrides.
+   * @returns the Markdown, the counts behind it, and the period it covers.
+   */
+  function buildReport(payload) {
+    const kind = payload?.kind === 'monthly' ? 'monthly' : 'weekly'
+    const settingsRow = readSettingJson('reportOptions', null)
+    const options = reportOptions({ ...(settingsRow ?? {}), ...(payload?.options ?? {}) })
+    const range = reportRange(kind, payload?.anchor)
+    const fromMs = range.start.getTime()
+    const toMs = range.end.getTime()
+    const nowMs = Date.now()
+    const live = [...todos.entries()].map(([, todo]) => todo).filter(todo => todo.deletedAt == null)
+    const projectNameOf = todo => {
+      const name = todo.projectId === null ? undefined : entities.projects.get(todo.projectId)?.name
+      return typeof name === 'string' && name !== '' ? name : ''
+    }
+    const reasonOf = todo => {
+      if (todo.status === 'done') return '已完成'
+      if (todo.status === 'closed') return '已关闭'
+      if (todo.status === 'in_review') return '待验收'
+      if (todo.status === 'doing') return '进行中'
+      if (typeof todo.endAt === 'string' && Date.parse(todo.endAt) < nowMs) return '已逾期'
+      return '待办'
+    }
+
+    /** One item, with the sentence a reader would write for it. */
+    const itemOf = todo => {
+      const base = clip(todo.title, options.perItemChars)
+      const note = options.includeNotes && typeof todo.notes === 'string' && todo.notes.trim() !== ''
+        ? `（${clip(todo.notes.split('\n')[0], 40)}）`
+        : ''
+      const extra = (todo.summary ?? '').trim() !== '' && payload?.includeSummary === true
+        ? `，${clip(todo.summary, 60)}`
+        : ''
+      return { project: projectNameOf(todo), text: `${base}${note}${extra}`, status: reasonOf(todo) }
+    }
+
+    // Finished inside the period: the completion stamp is what dates the work.
+    const completed = live
+      .filter(todo => todo.status === 'done' || todo.status === 'closed')
+      .filter(todo => {
+        const stamp = todo.completedAt ?? todo.updatedAt
+        const at = Date.parse(stamp)
+        return Number.isFinite(at) && at >= fromMs && at <= toMs
+      })
+      .map(itemOf)
+    const doing = options.includeDoing
+      ? live.filter(todo => todo.status === 'doing' || todo.status === 'in_review').map(itemOf)
+      : []
+    // Overdue means "this period's work that slipped": the due date has to fall
+    // inside the period, so a monthly report does not inherit last month's backlog.
+    const overdue = options.includeOverdue
+      ? live
+        .filter(todo => todo.status === 'todo')
+        .filter(todo => {
+          if (typeof todo.endAt !== 'string') return false
+          const due = Date.parse(todo.endAt)
+          return Number.isFinite(due) && due < nowMs && due >= fromMs && due <= toMs
+        })
+        .map(itemOf)
+      : []
+
+    // Hand-written lines join the same grouping, so one project stays one block.
+    const extras = reportExtras(options.extraItems).map(entry => ({ project: entry.project, text: entry.text, status: '' }))
+    const all = [...completed, ...doing, ...overdue, ...extras]
+
+    const groups = new Map()
+    for (const item of all) {
+      const key = item.project === '' ? '其他' : item.project
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(item)
+    }
+    // Projects with more work come first; the order stays stable otherwise.
+    const ordered = [...groups.entries()].sort((a, b) => b[1].length - a[1].length)
+
+    const heading = kind === 'monthly' ? options.monthlyHeading : options.heading
+    const titleLine = `# ${heading} ${range.fromDay} ~ ${range.toDay}`
+    const footer = `本期完成 ${completed.length} 项，进行中 ${doing.length} 项${overdue.length > 0 ? `，逾期 ${overdue.length} 项` : ''}。`
+    const noteLine = `（字数上限 ${options.maxChars}，部分条目已省略）`
+
+    // Every line that is emitted regardless of the body, measured exactly as the
+    // document will join it: a blank line between parts costs a newline too.
+    const fixed = [
+      titleLine,
+      options.intro.trim() === '' ? null : options.intro.trim(),
+      noteLine,
+      options.outro.trim() === '' ? null : options.outro.trim(),
+      footer,
+    ].filter(line => line !== null)
+    // Reserve the note line as well: a truncated document must still fit the cap.
+    const fixedCost = fixed.reduce((sum, line) => sum + line.length + 1, 0)
+    let budget = options.maxChars - fixedCost
+
+    const lines = [titleLine]
+    if (options.intro.trim() !== '') lines.push('', options.intro.trim())
+
+    let truncated = false
+    let kept = 0
+    for (const [project, items] of ordered) {
+      // A group header plus its leading blank line; a group that does not fit is
+      // dropped whole rather than emitting a header with no items under it.
+      const header = `## ${project}`
+      if (budget - (header.length + 2) <= 0) { truncated = true; break }
+      budget -= header.length + 2
+      const block = []
+      let index = 0
+      for (const item of items) {
+        const suffix = options.showStatus && item.status !== '' ? `，${item.status}` : ''
+        const line = `${index + 1}、${item.text}${suffix}`
+        if (budget - (line.length + 1) <= 0) { truncated = true; break }
+        budget -= line.length + 1
+        block.push(line)
+        index += 1
+        kept += 1
+      }
+      if (block.length === 0) continue
+      lines.push('', header, ...block)
+    }
+    if (truncated) lines.push('', noteLine)
+    if (options.outro.trim() !== '') lines.push('', options.outro.trim())
+    lines.push('', footer)
+
+    const markdown = lines.join('\n')
+    return {
+      kind,
+      markdown,
+      charCount: markdown.length,
+      truncated,
+      options,
+      range: { from: range.from, to: range.to, fromDay: range.fromDay, toDay: range.toDay },
+      stats: {
+        completed: completed.length,
+        doing: doing.length,
+        overdue: overdue.length,
+        extras: extras.length,
+        groups: ordered.length,
+        items: kept,
+      },
+    }
+  }
+
   async function suggest(payload) {
     const draft = payload?.draft ?? {}
     const currentCwd = typeof payload?.cwd === 'string' ? payload.cwd : undefined
@@ -1727,6 +1983,23 @@ export async function apply(ctx) {
     return row.value ?? fallback
   }
 
+  /** Read a setting that stores a JSON document. */
+  function readSettingJson(key, fallback) {
+    const raw = readSetting(key, null)
+    if (typeof raw !== 'string' || raw === '') return fallback
+    try {
+      const parsed = JSON.parse(raw)
+      return parsed === null || typeof parsed !== 'object' ? fallback : parsed
+    } catch {
+      return fallback
+    }
+  }
+
+  /** Store a setting that is a JSON document. */
+  async function writeSettingJson(key, value) {
+    await writeSetting(key, JSON.stringify(value ?? {}))
+  }
+
   /**
    * Store one preference.
    * @param key - the preference name.
@@ -2420,6 +2693,19 @@ export async function apply(ctx) {
 
       case 'suggest':
         return suggest(payload)
+
+      /** Build a weekly or monthly report; `save` also stores the options. */
+      case 'report.build': {
+        const built = buildReport(payload)
+        if (payload?.save === true) {
+          await writeSettingJson('reportOptions', built.options)
+        }
+        return built
+      }
+
+      /** Read the stored report options, merged over the defaults. */
+      case 'report.options':
+        return { options: reportOptions(readSettingJson('reportOptions', null)) }
 
       case 'dispatch':
         return dispatch(payload)

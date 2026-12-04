@@ -49,11 +49,11 @@
         "zh": "待办事项"
       },
       "description": {
-        "en": "Requirement and task management: project, requester, owner, dates, acceptance, reminders; unscheduled tracking; dispatch to an AI session.",
-        "zh": "需求与任务管理：项目、需求人、负责人、起止时间、验收、自动化提醒；未排期识别；一键派发给 AI 会话执行。"
+        "zh": "需求与任务管理：项目、需求人、负责人、起止时间、验收与自动化提醒；未排期识别与统计；十种视图、十一张报表；一键派发给 AI 会话执行；可生成周报与月报，支持导出备份与导入。",
+        "en": "Requirement and task management: project, requester, owner, dates, acceptance and reminders; unscheduled tracking; ten views and eleven charts; dispatch any task to an AI session; weekly and monthly reports, with JSON backup and import."
       },
       "icon": "icons/dsh-todo-pro.svg",
-      "author": "yixing",
+      "author": "zyx134",
       "metadata": {
         "category": "productivity",
         "labels": [
@@ -67,7 +67,7 @@
       "versions": [
         {
           "version": "0.1.7",
-          "publishTimestamp": 1796365600,
+          "publishTimestamp": 1796365744,
           "source": {
             "type": "npm"
           },

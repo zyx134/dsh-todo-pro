@@ -55,6 +55,87 @@ function checkChangelog(version) {
   return ok
 }
 
+/**
+ * Compare two versions by their numeric parts.
+ * @param a - a version such as `1.2.3`.
+ * @param b - the version to compare against.
+ * @returns negative, zero, or positive as `a` sorts before, with, or after `b`.
+ */
+function compareVersions(a, b) {
+  const parse = text => String(text).split('-')[0].split('.').map(Number)
+  const left = parse(a)
+  const right = parse(b)
+  for (let i = 0; i < 3; i += 1) {
+    const delta = (left[i] ?? 0) - (right[i] ?? 0)
+    if (delta !== 0) return delta
+  }
+  return 0
+}
+
+/**
+ * Read the versions one changelog table lists, newest first.
+ * @param language - 'zh' or 'en'.
+ * @returns the versions in table order.
+ */
+function listedVersions(language) {
+  const path = join(ROOT, 'README.md')
+  if (!existsSync(path)) return []
+  const readme = readFileSync(path, 'utf8')
+  const heading = language === 'zh' ? '## 版本历史' : '## Version history'
+  const at = readme.indexOf(heading)
+  if (at < 0) return []
+  const rest = readme.slice(at + heading.length)
+  const end = rest.search(/\n---|\n## /u)
+  const section = end < 0 ? rest : rest.slice(0, end)
+  // Only the version cell counts: a row is `| **1.2.3** | what changed |`.
+  return [...section.matchAll(/^\|\s*\*{0,2}(\d+\.\d+\.\d+)\*{0,2}\s*\|/gmu)].map(match => match[1])
+}
+
+/**
+ * Refuse a changelog that plans more than one release ahead.
+ *
+ * A release publishes exactly one version, so at most one entry may sit above the
+ * package version — the one about to ship — and it must be the newest row. Two
+ * such rows is how a version gets written that no `npm publish` will ever carry.
+ * @returns true when the plan is consistent with the package version.
+ */
+function checkChangelogPlan() {
+  let ok = true
+  for (const language of ['zh', 'en']) {
+    const versions = listedVersions(language)
+    const label = language === 'zh' ? '版本历史' : 'Version history'
+    if (versions.length === 0) {
+      console.error(`  ✗ README.md 的「${label}」没有可识别的版本条目`)
+      ok = false
+      continue
+    }
+    const ahead = versions.filter(version => compareVersions(version, pkg.version) > 0)
+    if (ahead.length === 0) {
+      ok = true && ok
+      continue
+    }
+    if (ahead.length > 1) {
+      console.error(`  ✗ README.md 的「${label}」有多条未发布版本：${ahead.join(', ')}（当前 ${pkg.version}）`)
+      console.error('    一次发布只带一个版本；把多出来的合并进下一条，或删掉。')
+      ok = false
+      continue
+    }
+    if (versions[0] !== ahead[0]) {
+      console.error(`  ✗ README.md 的「${label}」未发布版本 ${ahead[0]} 不在最上面（首行是 ${versions[0]}）`)
+      ok = false
+      continue
+    }
+  }
+  if (ok) {
+    const planned = listedVersions('zh')[0]
+    ok = true
+    console.log(compareVersions(planned, pkg.version) > 0
+      ? `  ✓ changelog plan: 待发布 ${planned}，当前 ${pkg.version}`
+      : `  ✓ changelog plan: 无未发布条目（当前 ${pkg.version}）`)
+  }
+  return ok
+}
+
 // `--changelog <version>` checks one entry and nothing else.
 const changelogArg = process.argv.indexOf('--changelog')
 if (changelogArg >= 0) {
@@ -118,6 +199,7 @@ else {
 // 6) The README must describe this release before it ships: a version nobody can
 //    read about is a version nobody can decide to upgrade to.
 if (!checkChangelog(pkg.version)) fail('README.md 缺少本次版本的变更记录')
+if (!checkChangelogPlan()) fail('README.md 的版本计划与 package.json 不一致')
 
 // 7) Publishable at all.
 if (pkg.private === true) fail('"private": true blocks npm publish')
