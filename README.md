@@ -307,13 +307,25 @@ AI 的产出写进 `summary` 字段，**不污染** `notes`：
 
 ### 安装
 
-**从 npm**（推荐）：
+**方式一：在插件页直接安装**（最省事）
+
+打开 **插件** 页 → 点 **添加插件** → 输入包名并确认：
+
+```
+dsh-todo-pro
+```
+
+输入框同样接受 GitHub 仓库地址或本地目录路径。
+
+**方式二：命令行**
 
 ```bash
 dsh plugin install dsh-todo-pro
 ```
 
-**从插件市场**：插件 → 实验性插件 → 打开「自定义插件索引」→「发现」→ 添加索引源：
+**方式三：插件市场**
+
+插件 → 实验性插件 → 打开「自定义插件索引」→「发现」→ 添加索引源：
 
 ```
 https://zyx134.github.io/dsh-todo-pro/index.json
@@ -411,6 +423,7 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 版本 | 主要变化 |
 |---|---|
+| **0.1.9** | 文档：安装方式补充「插件页 → 添加插件 → 输入包名」这条最省事的路径；视图数订正为十种 |
 | **0.1.8** | 新增周报 / 月报视图：周报覆盖本周工作日（周一~周五）、月报覆盖整月（1 号~月末），按项目分组并渲染成可复制文档；逾期只统计本期内该交付的；支持标题、字数上限、每项字数、内容开关、开头/结尾语与补充条目等配置 |
 | **0.1.7** | 新增待办详情视图（列表/看板/周/月/甘特均可点开），执行摘要按 Markdown 富文本渲染并可单独弹窗查看；修正存储中被转义成字面 `\n` 的换行；修复需求人筛选下拉显示存储键 `__self__` |
 | **0.1.6** | 修复「新建会话」实际复用共享会话且丢失工作区；每个自动化任务独占一个会话；提醒被停止时自动重新启用；工作区匹配同时看项目名，并加入三条防误判规则 |
@@ -741,13 +754,25 @@ Domain version 2 declares `compatibleVersions: [1]`, so older data reads as-is.
 
 ### Install
 
-**From npm** (recommended):
+**Option 1: from the Plugins page** (easiest)
+
+Open **Plugins** → press **Add plugin** → enter the package name and confirm:
+
+```
+dsh-todo-pro
+```
+
+The same field also accepts a GitHub repository address or a local directory path.
+
+**Option 2: from the command line**
 
 ```bash
 dsh plugin install dsh-todo-pro
 ```
 
-**From the plugin market**: Plugins → Experimental plugins → enable "Custom plugin index" → Discover → Add index source:
+**Option 3: from the plugin market**
+
+Plugins → Experimental plugins → enable "Custom plugin index" → Discover → Add index source:
 
 ```
 https://zyx134.github.io/dsh-todo-pro/index.json
@@ -840,6 +865,7 @@ Appending summaries to notes made "notes" both the request and the output, and i
 
 | Version | Changes |
 |---|---|
+| **0.1.9** | Docs: added the easiest install path — Plugins → Add plugin → enter the package name; corrected the view count to ten |
 | **0.1.8** | Added weekly and monthly report views: the weekly covers the working week (Monday to Friday), the monthly the whole month (the 1st to the last day); grouped by project and rendered as a copyable document, with overdue limited to this period; supports a title, a character budget, per-item length, content switches, intro/outro wording, and extra items |
 | **0.1.7** | Added a todo detail view, reachable from the list and every chart view, with the run summary rendered as Markdown rich text and openable in a dialog of its own; literal `\n` escapes left by storage now become real line breaks; fixed the requester filter showing the stored `__self__` key |
 | **0.1.6** | Fixed "New session" quietly reusing the shared session and dropping the workspace; each automation owns its own Session, so archiving one affects only its own reminder; a stopped reminder is re-armed automatically; workspace matching now considers the project name, with three rules against false matches |
