@@ -4,13 +4,13 @@
   "description": "待办与需求管理：项目·需求人·负责人·起止时间·依赖·验收；未排期识别、自动化提醒、一键派发给 AI 执行",
   "author": "zyx134",
   "license": "MIT",
-  "homepage": "https://github.com/zyx134/dsh-todo-manager#readme",
+  "homepage": "https://github.com/zyx134/dsh-todo-pro#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/zyx134/dsh-todo-manager.git"
+    "url": "git+https://github.com/zyx134/dsh-todo-pro.git"
   },
   "bugs": {
-    "url": "https://github.com/zyx134/dsh-todo-manager/issues"
+    "url": "https://github.com/zyx134/dsh-todo-pro/issues"
   },
   "keywords": [
     "dsh",

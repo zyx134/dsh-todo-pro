@@ -41,7 +41,7 @@ parseMarketIndex(index, 'https://your-host/index.json')   // 不通过会抛错�
 | 项 | 值 |
 |---|---|
 | 包名 | `dsh-todo-pro`（npm 上未被占用） |
-| 仓库 | https://github.com/zyx134/dsh-todo-manager |
+| 仓库 | https://github.com/zyx134/dsh-todo-pro |
 | 作者 | zyx134 |
 | 版本 | 0.1.1 |
 | `private` | 已移除，可发布 |
@@ -101,11 +101,11 @@ node scripts/gen-index.mjs --check
 要求：**UTF-8 JSON、2xx、不重定向、≤128 MiB**。
 相对图标随目录一起传即可，不用改文件。
 
-例如放到 `https://zyx134.github.io/dsh-todo-manager/`：
+仓库 Settings → Pages → Source 选 `main` 分支 **`/ (root)`**，则索引地址为：
 
 ```
-https://zyx134.github.io/dsh-todo-manager/index.json
-https://zyx134.github.io/dsh-todo-manager/icons/dsh-todo-pro.svg
+https://zyx134.github.io/dsh-todo-pro/market/index.json
+https://zyx134.github.io/dsh-todo-pro/market/icons/dsh-todo-pro.svg
 ```
 
 ### 让用户订阅
@@ -113,7 +113,7 @@ https://zyx134.github.io/dsh-todo-manager/icons/dsh-todo-pro.svg
 1. 打开 **插件** 页
 2. **实验性插件** → 打开「**自定义插件索引**」
 3. 「已安装」旁边出现「**发现**」→ 点「添加索引源」
-4. 填入 `https://zyx134.github.io/dsh-todo-manager/index.json`
+4. 填入 `https://zyx134.github.io/dsh-todo-pro/market/index.json`
 5. 浏览 → 卡片 → 安装
 
 ---
