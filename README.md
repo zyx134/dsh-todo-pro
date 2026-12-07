@@ -228,6 +228,50 @@ AI 的产出写进 `summary` 字段，**不污染** `notes`：
 补充条目是你提到的关键需求：周报里有不少工作没进待办，用它补进来，和待办数据
 合并后按项目统一分组。
 
+### 布局与保存
+
+视图上半部分是**一条工具栏**（生成 / AI 润色 / 保存配置 / 展开设置），设置面板默认
+**折叠**——报告是用来读的，配置只偶尔改。展开后是自适应网格，不再拉长页面。
+
+**生成即保存**：点「生成报告」后自动按周期存下，不用再点保存。润色结果也会一并存进去。
+
+已保存的周期以**标签条**列在工具栏下方，点一下**弹窗查看**：
+
+- 弹窗里可切换「原文 / 润色版」，可**复制**、可删除
+- 弹窗不打断当前正在编辑的报告
+- **一个周期一份**：同一周再生成会覆盖，不会堆叠
+
+存储键是 `类型-起始日`（如 `weekly-2026-12-07`），所以「这周的周报」是确定的唯一一份。
+
+### AI 润色（可选）
+
+生成报告后可以点「AI 润色」，让模型改写文案。**原文始终保留**，润色结果显示在下方，
+可以对比、单独复制或放弃。
+
+| 润色模式 | 效果 |
+|---|---|
+| 不润色 | 默认，保持确定性的原文 |
+| 精简 | 每条压缩成更短的一句 |
+| 书面化 | 改成正式书面语 |
+| 展开 | 补足背景与结果 |
+| 要点化 | 整理成层级要点 |
+| 叙述化 | 改成连贯段落 |
+
+其它设置：
+
+| 设置 | 说明 |
+|---|---|
+| 改写幅度 | 轻度（只改措辞）/ 中度（可调语序）/ 重度（可合并条目） |
+| **润色模型** | 下拉选择；默认用 profile 的默认模型 |
+| 目标字数 | 0 表示跟随「字数上限」 |
+| 额外要求 | 自由文本，例如「每条不超过 30 字」 |
+
+润色有三条硬性约束写在提示词里：**不得新增或改动事实**、**保留所有数字日期人名**、
+**保留 Markdown 结构**。模型输出里的开场白和整篇代码围栏会被自动剥掉。
+
+模型下拉只列出**探测过确实可用**的路由（首次加载会逐个探测，结果缓存 6 小时），
+避免选到一个网关拒绝的模型。
+
 **逾期只统计本期内该交付的**：截止时间落在本期且已过。月报不会把上个月遗留的逾期
 带进来，周报也不会带上一周的。
 
@@ -295,11 +339,11 @@ AI 的产出写进 `summary` 字段，**不污染** `notes`：
 
 保存在本机，由 Harness 的 StorageDomain 管理（默认 JSON 后端，落在 `$DSH_HOME/storages/dsh_todo/`），不联网、不上传。
 
-**八张表**：`todos`、`projects`、`requesters`、`assignees`、`subtasks`、`relations`、`history`、`settings`。
+**九张表**：`todos`、`projects`、`requesters`、`assignees`、`subtasks`、`relations`、`history`、`settings`、`reports`。
 
 > 存储域名为 `dsh_todo`，**与包名解耦**：改插件名不会影响已有数据。
 
-域版本 2，声明 `compatibleVersions: [1]`，旧数据可直接读取。
+域版本 3，声明 `compatibleVersions: [1, 2]`，旧数据可直接读取。
 
 ---
 
@@ -423,6 +467,8 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 版本 | 主要变化 |
 |---|---|
+| **0.1.10** | 修复周报与月报共用同一份文档导致内容相同（改为按类型各存一份，润色版同样分开）；周报 / 月报能力完成：可选的 AI 润色（五种模式、三档幅度、模型可选、目标字数与额外要求）；**生成即自动保存**，按周期一份（覆盖不堆叠，原文与润色版都存），已保存报告以标签条列出、点开为弹窗（原文/润色切换、复制）；布局改为工具栏 + 折叠设置；新增 `reports` 表，存储域升到版本 3 并兼容 1/2 |
+
 | **0.1.9** | 文档：安装方式补充「插件页 → 添加插件 → 输入包名」这条最省事的路径；视图数订正为十种 |
 | **0.1.8** | 新增周报 / 月报视图：周报覆盖本周工作日（周一~周五）、月报覆盖整月（1 号~月末），按项目分组并渲染成可复制文档；逾期只统计本期内该交付的；支持标题、字数上限、每项字数、内容开关、开头/结尾语与补充条目等配置 |
 | **0.1.7** | 新增待办详情视图（列表/看板/周/月/甘特均可点开），执行摘要按 Markdown 富文本渲染并可单独弹窗查看；修正存储中被转义成字面 `\n` 的换行；修复需求人筛选下拉显示存储键 `__self__` |
@@ -675,6 +721,55 @@ Two views aggregate the todo data into a copyable document:
 Extra items are the point: a report usually mentions work that never became a todo. They merge
 with the todo data and share the same project grouping.
 
+### Layout and saving
+
+The top of the view is a **single toolbar** (generate / AI polish / save settings / show settings);
+the settings panel is **collapsed by default** — a report is read far more often than it is
+configured, and the old settings column pushed the document below the fold. Expanded, it is a
+responsive grid rather than a tall stack.
+
+**Generating saves**: pressing "Generate" stores the report for its period on the spot. A polish is
+stored with it.
+
+Saved periods appear as **chips** under the toolbar; clicking one opens it **in a dialog**:
+
+- The dialog switches between "Original" and "Polished", and can **copy** or delete
+- It never disturbs the report currently being edited
+- **One row per period**: generating the same week again overwrites rather than piling up
+
+The storage key is `kind-startDay` (e.g. `weekly-2026-12-07`), so "this week's report" is exactly one row.
+
+### AI polish (optional)
+
+After generating a report, press "AI polish" to have a model rewrite the wording. **The original
+is always kept**: the polished text appears below it, so the two can be compared, copied
+separately, or discarded.
+
+| Mode | Effect |
+|---|---|
+| No polish | The default; keeps the deterministic document |
+| Concise | Compress each item into a shorter sentence |
+| Formal | Rewrite into formal written language |
+| Detailed | Fill in background and outcome |
+| Bullet points | Restructure into hierarchical points |
+| Narrative | Turn the items into connected paragraphs |
+
+Other settings:
+
+| Setting | Effect |
+|---|---|
+| Rewrite strength | Light (wording only) / Medium (may reorder) / Strong (may merge items) |
+| **Polish model** | A dropdown; defaults to the profile's default model |
+| Target length | 0 means "follow the max length" |
+| Extra instruction | Free text, e.g. "keep each item under 30 characters" |
+
+Three hard constraints are written into the prompt: **no fact may be added or changed**, **every
+number, date and name is preserved**, and **the Markdown structure stays**. An acknowledgement
+line or a whole-document code fence in the model's reply is stripped automatically.
+
+The model dropdown lists only routes that were **probed and answered** (probed once on first load,
+then cached for 6 hours), so a route the gateway refuses never appears.
+
 **Overdue counts only this period's slipped work**: the due date must fall inside the period and
 already be past. A monthly report does not inherit last month's backlog, and a weekly report does
 not inherit the previous week's.
@@ -742,11 +837,11 @@ A failed lookup explains what to do: a unique id prefix resolves, an ambiguous o
 
 Stored locally under Harness's StorageDomain (JSON backend by default, at `$DSH_HOME/storages/dsh_todo/`). No network, no upload.
 
-**Eight tables**: `todos`, `projects`, `requesters`, `assignees`, `subtasks`, `relations`, `history`, `settings`.
+**Nine tables**: `todos`, `projects`, `requesters`, `assignees`, `subtasks`, `relations`, `history`, `settings`, `reports`.
 
 > The storage domain is `dsh_todo`, **decoupled from the package name**: renaming the plugin never touches existing data.
 
-Domain version 2 declares `compatibleVersions: [1]`, so older data reads as-is.
+Domain version 3 declares `compatibleVersions: [1, 2]`, so older data reads as-is.
 
 ---
 
@@ -865,6 +960,8 @@ Appending summaries to notes made "notes" both the request and the output, and i
 
 | Version | Changes |
 |---|---|
+| **0.1.10** | Fixed the weekly and monthly views sharing one document (each kind now keeps its own, and so does its polish); completed the weekly and monthly report features: optional AI polish (five modes, three strengths, a selectable model, a target length and an extra instruction); **generating saves automatically**, one row per period (overwriting rather than piling up, both texts stored), with saved periods listed as chips that open in a dialog offering original/polished switching and copy; the layout is now a toolbar with collapsed settings; added the `reports` table and moved the storage domain to version 3, compatible with 1 and 2 |
+
 | **0.1.9** | Docs: added the easiest install path — Plugins → Add plugin → enter the package name; corrected the view count to ten |
 | **0.1.8** | Added weekly and monthly report views: the weekly covers the working week (Monday to Friday), the monthly the whole month (the 1st to the last day); grouped by project and rendered as a copyable document, with overdue limited to this period; supports a title, a character budget, per-item length, content switches, intro/outro wording, and extra items |
 | **0.1.7** | Added a todo detail view, reachable from the list and every chart view, with the run summary rendered as Markdown rich text and openable in a dialog of its own; literal `\n` escapes left by storage now become real line breaks; fixed the requester filter showing the stored `__self__` key |
