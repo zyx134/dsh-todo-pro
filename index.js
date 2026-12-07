@@ -52,10 +52,10 @@ const FREQUENCIES = ['daily', 'weekly', 'monthly']
 const ENTITY_KINDS = ['projects', 'requesters', 'assignees']
 
 /** Table names, in one place so the spec and the API agree. */
-const TABLES = ['todos', 'projects', 'requesters', 'assignees', 'subtasks', 'relations', 'history', 'settings']
+const TABLES = ['todos', 'projects', 'requesters', 'assignees', 'subtasks', 'relations', 'history', 'settings', 'reports']
 
 /** Build tag of the host half, echoed by `state` so a stale module is visible. */
-const HOST_BUILD = 'h121'
+const HOST_BUILD = 'h128'
 
 /** Newest history entries kept per todo. */
 const HISTORY_LIMIT = 100
@@ -212,6 +212,30 @@ function checkHistory(value) {
 }
 
 /**
+ * Validate one saved report.
+ *
+ * The document is stored verbatim so a report read back months later is the exact
+ * text that was written, not a re-render that would drift with the todos.
+ * @param value - the record to check.
+ */
+function checkReport(value) {
+  if (value === null || typeof value !== 'object') throw new Error('report record must be an object')
+  str(value.id, 'id')
+  str(value.kind, 'kind')
+  if (value.kind !== 'weekly' && value.kind !== 'monthly') {
+    throw new Error('field "kind" must be "weekly" or "monthly"')
+  }
+  str(value.fromDay, 'fromDay')
+  str(value.toDay, 'toDay')
+  str(value.markdown, 'markdown')
+  optStr(value.polished, 'polished')
+  optStr(value.polishMode, 'polishMode')
+  optStr(value.polishModel, 'polishModel')
+  optTime(value.createdAt, 'createdAt')
+  optTime(value.updatedAt, 'updatedAt')
+}
+
+/**
  * Validate one stored preference.
  * @param value - the record to check.
  */
@@ -227,10 +251,11 @@ function checkSetting(value) {
 /** The durable todo domain declaration. */
 const domainSpec = {
   name: DOMAIN,
-  version: 2,
-  // Version 1 rows are still valid: no record was renamed or reshaped, so the
-  // old data must keep loading.
-  compatibleVersions: [1],
+  version: 3,
+  // Every earlier row is still valid: no record was renamed or reshaped, and
+  // version 3 only adds the `reports` table. Without this declaration a v2 store
+  // would stop loading and every todo would appear to vanish.
+  compatibleVersions: [1, 2],
   layout: 'per-record',
   tables: {
     todos: { valueSchema: schemaOf(checkTodo) },
@@ -241,6 +266,7 @@ const domainSpec = {
     relations: { valueSchema: schemaOf(checkRelation) },
     history: { valueSchema: schemaOf(checkHistory) },
     settings: { valueSchema: schemaOf(checkSetting) },
+    reports: { valueSchema: schemaOf(checkReport) },
   },
 }
 
@@ -285,6 +311,7 @@ export async function apply(ctx) {
   const relations = domain.table('relations')
   const history = domain.table('history')
   const settings = domain.table('settings')
+  const reports = domain.table('reports')
   const entities = {
     projects: domain.table('projects'),
     requesters: domain.table('requesters'),
@@ -963,6 +990,50 @@ export async function apply(ctx) {
     outro: '',
     // Lines of `项目 | 内容`, for work done outside the todo list.
     extraItems: '',
+    // ---- AI polish (optional) ----
+    // `none` keeps the deterministic document; every other mode asks the model to
+    // rewrite it under the constraints in POLISH_MODES.
+    polishMode: 'none',
+    // How much the model may restructure: wording only, sentences, or paragraphs.
+    polishStrength: 'medium',
+    // 0 means "follow maxChars"; a positive value is the length the model aims for.
+    polishTargetChars: 0,
+    // Extra instruction appended to the prompt, for wording this plugin cannot guess.
+    polishCustom: '',
+    // `provider/model` chosen in the panel; empty means the profile's default model.
+    polishModel: '',
+  }
+
+  /** What each polish mode asks the model to do, and what it must never do. */
+  const POLISH_MODES = {
+    none: null,
+    concise: {
+      label: '精简',
+      goal: '把每一条压缩成更短的一句话，只保留做了什么和结果，去掉修饰与重复。',
+    },
+    formal: {
+      label: '书面化',
+      goal: '改成正式书面语：去掉口语和语气词，统一动词与句式，读起来像提交给上级的正式汇报。',
+    },
+    detailed: {
+      label: '展开',
+      goal: '在每一条里补足背景与结果，让读的人不必追问就能理解做了什么、达到什么效果。',
+    },
+    bullet: {
+      label: '要点化',
+      goal: '整理成层级要点：主项讲结论，需要时拆出子项讲细节，去掉流水账式的叙述。',
+    },
+    narrative: {
+      label: '叙述化',
+      goal: '改成连贯段落：按项目把相关条目串成一段话，适合口头汇报或粘贴进邮件正文。',
+    },
+  }
+
+  /** How far the model may restructure the document. */
+  const POLISH_STRENGTHS = {
+    light: { label: '轻度', rule: '只改措辞，不调整条目顺序，不合并或拆分条目。' },
+    medium: { label: '中度', rule: '可以调整句子结构与条目顺序，但每条仍然对应原文的一条。' },
+    strong: { label: '重度', rule: '可以合并相关条目、重排段落，只要不丢失任何事实。' },
   }
 
   /**
@@ -974,12 +1045,25 @@ export async function apply(ctx) {
   function reportOptions(stored) {
     const merged = { ...REPORT_DEFAULTS }
     if (stored === null || typeof stored !== 'object') return merged
+    // Keys whose value must be one of a fixed set: an unknown mode would reach the
+    // prompt builder as an undefined goal and produce a meaningless instruction.
+    const enums = {
+      polishMode: POLISH_MODES,
+      polishStrength: POLISH_STRENGTHS,
+    }
     for (const [key, fallback] of Object.entries(REPORT_DEFAULTS)) {
       const value = stored[key]
       if (value === undefined || value === null) continue
+      if (Object.hasOwn(enums, key)) {
+        if (typeof value === 'string' && Object.hasOwn(enums[key], value)) merged[key] = value
+        continue
+      }
       if (typeof fallback === 'number') {
         const number = Number(value)
-        if (Number.isFinite(number) && number > 0) merged[key] = Math.min(Math.round(number), 20000)
+        // 0 is meaningful for polishTargetChars: "follow maxChars".
+        if (Number.isFinite(number) && (number > 0 || (key === 'polishTargetChars' && number === 0))) {
+          merged[key] = Math.min(Math.round(number), 20000)
+        }
       } else if (typeof fallback === 'boolean') {
         merged[key] = value === true
       } else if (typeof value === 'string') {
@@ -1197,6 +1281,356 @@ export async function apply(ctx) {
         groups: ordered.length,
         items: kept,
       },
+    }
+  }
+
+  // ---- Saved reports ------------------------------------------------------
+
+  /**
+   * The storage key that identifies one report: its kind plus the day it starts.
+   *
+   * The per-record layout uses the key as a file name, so it must stay within
+   * `[A-Za-z0-9_-]`; a colon is not path-safe and the store rejects it.
+   */
+  function reportKey(kind, fromDay) {
+    return `${kind}-${fromDay}`
+  }
+
+  /**
+   * Store a report, replacing the one already saved for the same period.
+   * @param payload - `kind`, `markdown`, optional `polished` and its settings.
+   * @returns the stored record.
+   */
+  async function saveReport(payload) {
+    const kind = payload?.kind === 'monthly' ? 'monthly' : 'weekly'
+    const markdown = typeof payload?.markdown === 'string' ? payload.markdown : ''
+    if (markdown.trim() === '') throw new TodoError('invalid', '没有可保存的内容，请先生成报告')
+    const built = buildReport({ kind, anchor: payload?.anchor })
+    const fromDay = typeof payload?.fromDay === 'string' && payload.fromDay !== ''
+      ? payload.fromDay
+      : built.range.fromDay
+    const toDay = typeof payload?.toDay === 'string' && payload.toDay !== ''
+      ? payload.toDay
+      : built.range.toDay
+    const id = reportKey(kind, fromDay)
+    const existing = reports.get(id)
+    const record = {
+      id,
+      kind,
+      fromDay,
+      toDay,
+      markdown,
+      polished: typeof payload?.polished === 'string' && payload.polished !== '' ? payload.polished : null,
+      polishMode: typeof payload?.polishMode === 'string' ? payload.polishMode : null,
+      polishModel: typeof payload?.polishModel === 'string' ? payload.polishModel : null,
+      stats: built.stats,
+      charCount: markdown.length,
+      createdAt: existing?.createdAt ?? now(),
+      updatedAt: now(),
+    }
+    await reports.put(id, record)
+    return record
+  }
+
+  /**
+   * Every saved report, newest period first.
+   * @param payload - optional `kind` filter.
+   * @returns the records, without their document text.
+   */
+  function listReports(payload) {
+    const kind = payload?.kind === 'weekly' || payload?.kind === 'monthly' ? payload.kind : null
+    return [...reports.entries()]
+      .map(([, record]) => record)
+      .filter(record => kind === null || record.kind === kind)
+      .sort((left, right) => right.fromDay.localeCompare(left.fromDay) || right.updatedAt.localeCompare(left.updatedAt))
+      .map(record => ({
+        id: record.id,
+        kind: record.kind,
+        fromDay: record.fromDay,
+        toDay: record.toDay,
+        charCount: record.markdown.length,
+        polished: record.polished !== null && record.polished !== undefined,
+        polishMode: record.polishMode ?? null,
+        polishModel: record.polishModel ?? null,
+        stats: record.stats ?? null,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+      }))
+  }
+
+  // ---- AI polish -----------------------------------------------------------
+
+  /** Longest a polish may take before it is abandoned; a report must stay usable. */
+  const POLISH_TIMEOUT_MS = 90_000
+
+  /** How long a route probe may take before the route is treated as unusable. */
+  const POLISH_PROBE_MS = 20_000
+  /** How long a probe verdict stays valid. */
+  const POLISH_CACHE_MS = 6 * 60 * 60 * 1000
+
+  /**
+   * Whether one provider/model pair can actually answer.
+   *
+   * The cheapest possible request: a few tokens, no system prompt. It costs one
+   * call per model when the catalogue loads, and saves the user from picking a
+   * route that fails on first use.
+   * @param llm - the llm service.
+   * @param provider - the provider route.
+   * @param model - the model id.
+   * @returns true when the route answered within the deadline.
+   */
+  async function probePolishRoute(llm, provider, model) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), POLISH_PROBE_MS)
+    try {
+      const stream = llm.stream({
+        provider,
+        model,
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'ok' }] }],
+        maxTokens: 4,
+        signal: controller.signal,
+      })
+      for await (const chunk of stream) {
+        if (chunk?.type !== 'finish') continue
+        const kind = chunk.reason?.kind
+        return kind !== 'error' && kind !== 'aborted'
+      }
+      return false
+    } catch {
+      return false
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /**
+   * Which provider and model a polish runs on.
+   *
+   * The default model is the right answer in almost every case: it is what the
+   * user already chose for this profile. Providers are only enumerated to report
+   * what exists, and to keep a usable route when no default is configured.
+   * @param llm - the llm service.
+   * @returns the route, or null when nothing usable is registered.
+   */
+  async function resolvePolishRoute(llm, chosen) {
+    // An explicit `provider/model` from the panel wins: the user picked it.
+    if (typeof chosen === 'string' && chosen.includes('/')) {
+      const at = chosen.indexOf('/')
+      const provider = chosen.slice(0, at)
+      const model = chosen.slice(at + 1)
+      if (provider !== '' && model !== '') return { provider, model, source: 'chosen' }
+    }
+    const preferred = ctx.get('agentDefaultModel')
+    if (preferred !== undefined && typeof preferred.currentSelection === 'function') {
+      const selection = preferred.currentSelection()
+      if (typeof selection?.provider === 'string' && selection.provider !== ''
+        && typeof selection?.model === 'string' && selection.model !== '') {
+        return { provider: selection.provider, model: selection.model, source: 'default' }
+      }
+    }
+    if (typeof llm.listProviders !== 'function') return null
+    const providers = llm.listProviders()
+    const first = Array.isArray(providers) ? providers[0] : undefined
+    if (first === undefined || typeof first.id !== 'string') return null
+    if (typeof llm.listModels !== 'function') return null
+    const models = await llm.listModels(first.id).catch(() => [])
+    const model = Array.isArray(models) ? models[0] : undefined
+    if (model === undefined || typeof model.id !== 'string') return null
+    return { provider: first.id, model: model.id, source: 'first-registered' }
+  }
+
+  /**
+   * Every provider/model pair a polish could run on.
+   * @param llm - the llm service.
+   * @returns the selectable routes, and the default one when there is one.
+   */
+  async function listPolishModels(llm) {
+    if (typeof llm.listProviders !== 'function') return { models: [], defaultRoute: null }
+    // Probing every route costs one call each, so the verdict is cached: a route
+    // that worked an hour ago almost certainly still works, and the panel must not
+    // wait half a minute every time it opens.
+    const cached = readSettingJson('polishModelCache', null)
+    if (cached !== null && typeof cached.checkedAt === 'number'
+      && Date.now() - cached.checkedAt < POLISH_CACHE_MS
+      && Array.isArray(cached.routes)) {
+      const providers = llm.listProviders()
+      const names = new Map((Array.isArray(providers) ? providers : []).map(item => [item.id, item.name]))
+      return {
+        models: cached.routes.map(route => ({ ...route, providerName: names.get(route.provider) ?? route.provider })),
+        defaultRoute: await defaultPolishRoute(),
+        cached: true,
+      }
+    }
+    const providers = llm.listProviders()
+    const routes = []
+    for (const provider of Array.isArray(providers) ? providers : []) {
+      if (typeof provider?.id !== 'string' || provider.id === '') continue
+      const models = typeof llm.listModels === 'function'
+        ? await llm.listModels(provider.id).catch(() => [])
+        : []
+      for (const model of Array.isArray(models) ? models : []) {
+        if (typeof model?.id !== 'string' || model.id === '') continue
+        // A catalogue entry is not a working route: a gateway can advertise a model
+        // its upstream refuses. Offering it means every polish on it fails, so the
+        // route is probed once and dropped when it cannot answer.
+        if (!(await probePolishRoute(llm, provider.id, model.id))) continue
+        routes.push({
+          value: `${provider.id}/${model.id}`,
+          provider: provider.id,
+          providerName: provider.name ?? provider.id,
+          model: model.id,
+          name: model.name ?? model.id,
+          description: model.description,
+        })
+      }
+    }
+    await writeSettingJson('polishModelCache', { checkedAt: Date.now(), routes })
+    return { models: routes, defaultRoute: await defaultPolishRoute(), cached: false }
+  }
+
+  /**
+   * The profile's default model as a `provider/model` string.
+   * @returns the route, or null when no default is configured.
+   */
+  async function defaultPolishRoute() {
+    const preferred = ctx.get('agentDefaultModel')
+    const selection = preferred !== undefined && typeof preferred.currentSelection === 'function'
+      ? preferred.currentSelection()
+      : undefined
+    return typeof selection?.provider === 'string' && typeof selection?.model === 'string'
+      ? `${selection.provider}/${selection.model}`
+      : null
+  }
+
+  /**
+   * Build the system prompt and the user prompt for one polish.
+   *
+   * The constraints come first and are repeated in the closing line: a model that
+   * is asked to "improve" a report will happily invent achievements, and a report
+   * that invents work is worse than an unpolished one.
+   * @param markdown - the deterministic report.
+   * @param options - the effective report options.
+   * @returns the prompts.
+   */
+  function buildPolishPrompt(markdown, options) {
+    const mode = POLISH_MODES[options.polishMode]
+    const strength = POLISH_STRENGTHS[options.polishStrength]
+    const target = options.polishTargetChars > 0 ? options.polishTargetChars : options.maxChars
+    const system = [
+      '你是一名周报与月报的润色助手。你的唯一任务是在不改变事实的前提下改写给定文本。',
+      '',
+      '硬性约束（违反任何一条都算失败）：',
+      '1. 不得新增、删除或改动任何事实：原文没有的工作、成果、问题一律不得出现。',
+      '2. 保留所有数字、日期、项目名、人名、接口名、版本号，原样输出。',
+      '3. 保留 Markdown 结构：标题层级、项目分组、列表编号都不要改成别的形式。',
+      '4. 只输出润色后的正文，不要写「好的」「以下是」这类开场，也不要解释你改了什么。',
+      '5. 不要用代码围栏把整篇正文包起来。',
+    ].join('\n')
+    const prompt = [
+      `润色目标（${mode.label}）：${mode.goal}`,
+      `改写幅度（${strength.label}）：${strength.rule}`,
+      `目标长度：约 ${target} 字，尽量不要明显超出。`,
+      options.polishCustom.trim() === '' ? '' : `额外要求：${options.polishCustom.trim()}`,
+      '',
+      '以下是待润色的正文：',
+      '',
+      markdown,
+    ].filter(line => line !== '').join('\n')
+    return { system, prompt }
+  }
+
+  /**
+   * Drop the wrapper a model tends to add around a rewritten document.
+   *
+   * A whole-document code fence and a leading acknowledgement are not part of the
+   * report, and a panel that shows them makes every polish look broken.
+   * @param text - the model's output.
+   * @returns the report text.
+   */
+  function stripPolishWrapper(text) {
+    let value = String(text ?? '').trim()
+    // A fence around the entire answer: ```markdown ... ``` or ``` ... ```
+    const fenced = /^```[a-zA-Z]*\n([\s\S]*?)\n?```$/.exec(value)
+    if (fenced !== null) value = fenced[1].trim()
+    // A leading acknowledgement line before the document's own first heading.
+    const lines = value.split('\n')
+    const firstHeading = lines.findIndex(line => /^#{1,6}\s/.test(line))
+    if (firstHeading > 0) {
+      const preamble = lines.slice(0, firstHeading).join('\n').trim()
+      // Only drop it when it reads as an acknowledgement, not as real content.
+      if (preamble.length <= 80 && /^(好的|以下是|这是|已为你|下面)/.test(preamble)) {
+        value = lines.slice(firstHeading).join('\n').trim()
+      }
+    }
+    return value
+  }
+
+  /**
+   * Run one polish and return the rewritten document.
+   * @param payload - `markdown`, `options`, optional `signal`.
+   * @returns the polished text and the route it ran on.
+   */
+  async function polishReport(payload) {
+    const llm = ctx.get('llm')
+    if (llm === undefined || typeof llm.stream !== 'function') {
+      throw new TodoError('unavailable', '当前 profile 没有可用的模型服务，无法润色', 503)
+    }
+    const options = reportOptions({ ...(readSettingJson('reportOptions', null) ?? {}), ...(payload?.options ?? {}) })
+    if (options.polishMode === 'none' || POLISH_MODES[options.polishMode] === null) {
+      throw new TodoError('invalid', '请先选择一种润色模式')
+    }
+    const markdown = typeof payload?.markdown === 'string' ? payload.markdown : ''
+    if (markdown.trim() === '') throw new TodoError('invalid', '没有可润色的内容，请先生成报告')
+
+    const route = await resolvePolishRoute(llm, options.polishModel)
+    if (route === null) {
+      throw new TodoError('unavailable', '没有找到可用的模型路由，请先在设置里配置默认模型', 503)
+    }
+
+    const { system, prompt } = buildPolishPrompt(markdown, options)
+    // A hang must not hold the request open: the plain report stays available.
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), POLISH_TIMEOUT_MS)
+    const signal = payload?.signal instanceof AbortSignal ? payload.signal : controller.signal
+    let text = ''
+    let failure = null
+    try {
+      const stream = llm.stream({
+        provider: route.provider,
+        model: route.model,
+        system,
+        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+        signal,
+      })
+      for await (const chunk of stream) {
+        if (chunk === null || typeof chunk !== 'object') continue
+        if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+        else if (chunk.type === 'finish') {
+          const reason = chunk.reason
+          if (reason?.kind === 'error' || reason?.kind === 'aborted') {
+            failure = reason.failure?.message ?? `模型调用${reason.kind === 'aborted' ? '被中止' : '失败'}`
+          }
+        }
+      }
+    } catch (error) {
+      failure = controller.signal.aborted ? `润色超时（超过 ${Math.round(POLISH_TIMEOUT_MS / 1000)} 秒）` : String(error?.message ?? error)
+    } finally {
+      clearTimeout(timer)
+    }
+    if (failure !== null) throw new TodoError('unavailable', `润色失败：${failure}`, 503)
+
+    const polished = stripPolishWrapper(text)
+    if (polished === '') throw new TodoError('unavailable', '模型没有返回内容，请重试', 503)
+    return {
+      markdown: polished,
+      original: markdown,
+      mode: options.polishMode,
+      strength: options.polishStrength,
+      provider: route.provider,
+      model: route.model,
+      routeSource: route.source,
+      charCount: polished.length,
+      originalCharCount: markdown.length,
     }
   }
 
@@ -2706,6 +3140,55 @@ export async function apply(ctx) {
       /** Read the stored report options, merged over the defaults. */
       case 'report.options':
         return { options: reportOptions(readSettingJson('reportOptions', null)) }
+
+      /** Store the current report for its period, replacing an earlier one. */
+      case 'report.save':
+        return saveReport(payload)
+
+      /** Every saved report, newest period first, without the document text. */
+      case 'report.list':
+        return { reports: listReports(payload) }
+
+      /** One saved report in full, including its polished version. */
+      case 'report.get': {
+        const id = String(payload?.id ?? '')
+        const record = reports.get(id)
+        if (record === undefined) throw new TodoError('not-found', `没有找到报告 ${id}`, 404)
+        return record
+      }
+
+      /** Forget one saved report. */
+      case 'report.delete': {
+        const id = String(payload?.id ?? '')
+        if (reports.get(id) === undefined) throw new TodoError('not-found', `没有找到报告 ${id}`, 404)
+        await reports.delete(id)
+        return { id }
+      }
+
+      /** Rewrite a generated report with the model; the plain text is unchanged. */
+      case 'report.polish':
+        return polishReport(payload)
+
+      /** Which polish modes and strengths exist, and whether a model is reachable. */
+      case 'report.polishInfo': {
+        const llm = ctx.get('llm')
+        const usable = llm !== undefined && typeof llm.stream === 'function'
+        const route = usable ? await resolvePolishRoute(llm, null).catch(() => null) : null
+        const catalog = usable ? await listPolishModels(llm).catch(() => ({ models: [], defaultRoute: null })) : { models: [], defaultRoute: null }
+        return {
+          available: route !== null,
+          route,
+          models: catalog.models,
+          defaultRoute: catalog.defaultRoute,
+          // True when the model list came from the cache rather than a fresh probe.
+          cached: catalog.cached === true,
+          modes: Object.entries(POLISH_MODES)
+            .filter(([, spec]) => spec !== null)
+            .map(([id, spec]) => ({ id, label: spec.label, goal: spec.goal })),
+          strengths: Object.entries(POLISH_STRENGTHS)
+            .map(([id, spec]) => ({ id, label: spec.label, rule: spec.rule })),
+        }
+      }
 
       case 'dispatch':
         return dispatch(payload)

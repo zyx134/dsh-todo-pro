@@ -193,6 +193,27 @@ window.__ModuleLoader__.load({
       '生成报告': 'Generate', '生成中…': 'Generating…', '保存配置': 'Save settings',
       '设置好文案后点「生成报告」。': 'Tune the wording, then press "Generate".',
       '字': 'chars',
+      'AI 润色': 'AI polish', '润色模式': 'Polish mode', '不润色': 'No polish',
+      '精简': 'Concise', '书面化': 'Formal', '展开': 'Detailed',
+      '要点化': 'Bullet points', '叙述化': 'Narrative',
+      '改写幅度': 'Rewrite strength', '轻度': 'Light', '中度': 'Medium', '重度': 'Strong',
+      '润色模型': 'Polish model', '默认模型': 'Default model',
+      '目标字数（0 = 跟随上限）': 'Target length (0 = follow max)',
+      '额外要求': 'Extra instruction',
+      '例如：每条不超过 30 字，突出结果': 'e.g. keep each item under 30 characters, lead with the outcome',
+      '润色中…': 'Polishing…', '润色结果': 'Polished', '放弃': 'Discard',
+      '请先生成报告': 'Generate a report first',
+      '当前 profile 没有可用的模型服务': 'No model service is available in this profile',
+      '润色失败，已保留原文': 'Polish failed; the original is kept',
+      '保存本期报告': 'Save this report', '保存中…': 'Saving…', '报告已保存': 'Report saved',
+      '查看报告': 'View report', '润色版': 'Polished', '原文': 'Original',
+      '展开设置': 'Show settings', '收起设置': 'Hide settings',
+      '报告已生成，但自动保存失败': 'Generated, but auto-save failed',
+      '点「生成报告」开始。': 'Press "Generate" to start.',
+      '已保存': 'Saved', '已在设置里选一种润色模式': 'Choose a polish mode in the settings',
+      '含润色': 'with polish',
+      '已保存的报告': 'Saved reports', '还没有保存过报告': 'No report saved yet',
+      '打开这份报告': 'Open this report', '删除这份报告': 'Delete this report',
       '完成 {n}': 'Done {n}', '进行中 {n}': 'In progress {n}',
       '逾期 {n}': 'Overdue {n}', '补充 {n}': 'Extra {n}',
       '已恢复 {n} 条到期提醒': 'Restored {n} reminder(s)',
@@ -290,7 +311,7 @@ window.__ModuleLoader__.load({
      * Build tag of the client bundle. It is rendered in the panel so a stale
      * browser module is visible at a glance instead of being guessed at.
      */
-    const BUILD = 'b76'
+    const BUILD = 'b80'
     const STATUS_TONE = {
       todo: 'idle',
       doing: 'warn',
@@ -2156,6 +2177,80 @@ window.__ModuleLoader__.load({
 
     // ---- Report document (weekly / monthly) --------------------------------
 
+    /** Display label of one polish mode id, falling back to the id itself. */
+    function modeLabel(id) {
+      const found = POLISH_MODE_LABELS[id]
+      return found === undefined ? String(id ?? '') : found
+    }
+
+    /**
+     * The dialog that shows one saved report.
+     *
+     * A saved report is read on its own: it has a period, a size, and often a
+     * polished twin. Opening it in a dialog keeps the list behind it, so moving
+     * between periods does not lose the work in progress.
+     */
+    function ReportViewer(props) {
+      const record = props.record
+      const [showPolished, setShowPolished] = useState(
+        // A polished version is what the user chose to keep, so it opens first.
+        record?.polished !== null && record?.polished !== undefined,
+      )
+      const hasPolished = typeof record?.polished === 'string' && record.polished !== ''
+      const text = showPolished && hasPolished ? record.polished : record.markdown
+      const kindLabel = record.kind === 'monthly' ? T('月报') : T('周报')
+      return h(Modal, {
+        title: T('查看报告'),
+        onClose: props.onClose,
+        onConfirm: props.onClose,
+        titleNode: h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' } },
+          h('span', { style: { fontSize: 13, fontWeight: 600 } }, T('查看报告')),
+          h('span', { style: { fontSize: 11.5, color: 'var(--dsw-alias-label-secondary)' } },
+            `${kindLabel} ${record.fromDay} ~ ${record.toDay}`),
+          h('span', { style: { flex: 1 } }),
+          hasPolished && h('button', {
+            type: 'button',
+            className: 'dsh-todo-segment' + (showPolished ? ' is-active' : ''),
+            style: viewTabStyle(showPolished),
+            onClick: () => setShowPolished(true),
+          }, T('润色版')),
+          hasPolished && h('button', {
+            type: 'button',
+            className: 'dsh-todo-segment' + (showPolished ? '' : ' is-active'),
+            style: viewTabStyle(!showPolished),
+            onClick: () => setShowPolished(false),
+          }, T('原文'))),
+        body: h('div', {
+          style: {
+            maxHeight: '62vh',
+            overflowY: 'auto',
+            padding: '14px 16px',
+            borderRadius: 10,
+            background: 'var(--dsw-alias-bg-layer-2)',
+            wordBreak: 'break-word',
+          },
+        }, h(RichText, { text, keyPrefix: 'view' })),
+        footer: h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, flexWrap: 'wrap' } },
+          h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', flex: 1 } },
+            `${text.length} ${T('字')}${record.polishMode ? ` · ${T(modeLabel(record.polishMode))}` : ''}${record.polishModel ? ` · ${record.polishModel}` : ''}`),
+          h('button', {
+            className: 'dsh-todo-quiet',
+            style: ui.actionQuiet,
+            onClick: () => props.onCopy(text),
+          }, T('复制')),
+          h('button', {
+            className: 'dsh-todo-quiet dsh-todo-quiet-danger',
+            style: ui.actionQuiet,
+            onClick: () => props.onDelete(record.id),
+          }, h(IconTrash), T('删除')),
+          h('button', {
+            style: { ...css.ghost, height: 30 },
+            className: 'dsh-todo-quiet',
+            onClick: props.onClose,
+          }, T('关闭'))),
+      })
+    }
+
     /** One labelled checkbox in the report settings. */
     function ReportToggle(props) {
       return h('label', {
@@ -2191,136 +2286,268 @@ window.__ModuleLoader__.load({
      * lists and emphasis come through; the settings drive the host, which decides
      * what counts as done, in progress, or overdue for the chosen period.
      */
+    /**
+     * The weekly / monthly report view.
+     *
+     * The document is the point of this view, so the settings live in a collapsed
+     * panel above it: a report is read far more often than it is configured, and a
+     * tall settings column pushed the document below the fold.
+     */
     function ReportDocBody(props) {
       const cfg = props.cfg ?? {}
       const doc = props.doc
       const set = (key, value) => props.onChange({ ...cfg, [key]: value })
       const headingKey = props.kind === 'monthly' ? 'monthlyHeading' : 'heading'
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+      const mode = cfg.polishMode ?? 'none'
+      const polishing = mode !== 'none' && props.polishInfo?.available !== false
+      const info = props.polishInfo
+
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+        // ---- Toolbar: the actions that matter, always visible ----
         h('div', {
           style: {
-            display: 'grid',
-            gridTemplateColumns: '260px minmax(0, 1fr)',
-            gap: 12,
-            alignItems: 'start',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            padding: '8px 10px',
+            borderRadius: 10,
+            border: '1px solid var(--dsw-alias-border-l1)',
+            background: 'var(--dsw-alias-bg-layer-1)',
           },
         },
-          // Settings column.
+          h('button', {
+            className: 'dsh-todo-solid',
+            style: ui.actionPrimary,
+            disabled: props.loading === true,
+            onClick: () => props.onGenerate(cfg),
+          }, props.loading === true ? T('生成中…') : T('生成报告')),
+          h('button', {
+            className: 'dsh-todo-quiet',
+            style: ui.actionQuiet,
+            disabled: props.polishing === true || doc === null || !polishing,
+            title: doc === null
+              ? T('请先生成报告')
+              : !polishing ? T('先在设置里选一种润色模式') : undefined,
+            onClick: () => props.onPolish(cfg),
+          }, props.polishing === true ? T('润色中…') : T('AI 润色')),
+          h('button', {
+            className: 'dsh-todo-quiet',
+            style: ui.actionQuiet,
+            disabled: props.loading === true,
+            onClick: () => props.onSave(cfg),
+          }, T('保存配置')),
+          h('span', { style: { flex: 1 } }),
+          h('button', {
+            className: 'dsh-todo-quiet',
+            style: ui.actionQuiet,
+            onClick: () => props.onToggleSettings(),
+          }, props.settingsOpen === true ? T('收起设置') : T('展开设置'))),
+
+        // ---- Settings: collapsed by default ----
+        props.settingsOpen === true && h('div', {
+          style: {
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gap: 12,
+            padding: '12px 14px',
+            borderRadius: 10,
+            border: '1px solid var(--dsw-alias-border-l1)',
+            background: 'var(--dsw-alias-bg-layer-1)',
+          },
+        },
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+            h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('标题')),
+            h('input', {
+              value: cfg[headingKey] ?? '',
+              style: css.input,
+              onChange: event => set(headingKey, event.target.value),
+            })),
+          h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
+            h(ReportNumber, {
+              label: T('字数上限'), value: cfg.maxChars ?? 900, min: 120, max: 20000,
+              onChange: value => set('maxChars', value),
+            }),
+            h(ReportNumber, {
+              label: T('每项字数'), value: cfg.perItemChars ?? 80, min: 20, max: 500,
+              onChange: value => set('perItemChars', value),
+            })),
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' } },
+            h(ReportToggle, { label: T('含进行中'), checked: cfg.includeDoing !== false, onChange: value => set('includeDoing', value) }),
+            h(ReportToggle, { label: T('含逾期'), checked: cfg.includeOverdue !== false, onChange: value => set('includeOverdue', value) }),
+            h(ReportToggle, { label: T('含备注'), checked: cfg.includeNotes === true, onChange: value => set('includeNotes', value) }),
+            h(ReportToggle, { label: T('显示状态'), checked: cfg.showStatus !== false, onChange: value => set('showStatus', value) })),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+            h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('开头语')),
+            h('textarea', {
+              value: cfg.intro ?? '',
+              rows: 2,
+              style: { ...css.input, height: 'auto', padding: 7, resize: 'vertical', lineHeight: 1.6, fontFamily: 'inherit' },
+              onChange: event => set('intro', event.target.value),
+            })),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+            h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('结尾语')),
+            h('textarea', {
+              value: cfg.outro ?? '',
+              rows: 2,
+              style: { ...css.input, height: 'auto', padding: 7, resize: 'vertical', lineHeight: 1.6, fontFamily: 'inherit' },
+              onChange: event => set('outro', event.target.value),
+            })),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, gridColumn: '1 / -1' } },
+            h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('补充条目')),
+            h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', opacity: 0.8 } },
+              T('每行一条：项目 | 内容，用于待办里没有的工作')),
+            h('textarea', {
+              value: cfg.extraItems ?? '',
+              rows: 3,
+              style: { ...css.input, height: 'auto', padding: 7, resize: 'vertical', lineHeight: 1.6, fontFamily: 'inherit' },
+              onChange: event => set('extraItems', event.target.value),
+            })),
+
+          // Polish settings share the same panel: they only matter when polishing.
           h('div', {
             style: {
               display: 'flex',
               flexDirection: 'column',
-              gap: 12,
-              padding: '12px 14px',
-              borderRadius: 10,
-              border: '1px solid var(--dsw-alias-border-l1)',
-              background: 'var(--dsw-alias-bg-layer-1)',
+              gap: 8,
+              gridColumn: '1 / -1',
+              paddingTop: 10,
+              borderTop: '1px solid var(--dsw-alias-border-l1)',
             },
           },
-            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-              h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('标题')),
-              h('input', {
-                value: cfg[headingKey] ?? '',
-                style: css.input,
-                onChange: event => set(headingKey, event.target.value),
-              })),
-            h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
-              h(ReportNumber, {
-                label: T('字数上限'), value: cfg.maxChars ?? 900, min: 120, max: 20000,
-                onChange: value => set('maxChars', value),
-              }),
-              h(ReportNumber, {
-                label: T('每项字数'), value: cfg.perItemChars ?? 80, min: 20, max: 500,
-                onChange: value => set('perItemChars', value),
-              })),
-            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10 } },
-              h(ReportToggle, { label: T('含进行中'), checked: cfg.includeDoing !== false, onChange: value => set('includeDoing', value) }),
-              h(ReportToggle, { label: T('含逾期'), checked: cfg.includeOverdue !== false, onChange: value => set('includeOverdue', value) }),
-              h(ReportToggle, { label: T('含备注'), checked: cfg.includeNotes === true, onChange: value => set('includeNotes', value) }),
-              h(ReportToggle, { label: T('显示状态'), checked: cfg.showStatus !== false, onChange: value => set('showStatus', value) })),
-            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-              h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('开头语')),
-              h('textarea', {
-                value: cfg.intro ?? '',
-                rows: 2,
-                style: { ...css.input, height: 'auto', padding: 7, resize: 'vertical', lineHeight: 1.6 },
-                onChange: event => set('intro', event.target.value),
-              })),
-            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-              h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('结尾语')),
-              h('textarea', {
-                value: cfg.outro ?? '',
-                rows: 2,
-                style: { ...css.input, height: 'auto', padding: 7, resize: 'vertical', lineHeight: 1.6 },
-                onChange: event => set('outro', event.target.value),
-              })),
-            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-              h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('补充条目')),
-              h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', opacity: 0.8 } },
-                T('每行一条：项目 | 内容，用于待办里没有的工作')),
-              h('textarea', {
-                value: cfg.extraItems ?? '',
-                rows: 4,
-                style: { ...css.input, height: 'auto', padding: 7, resize: 'vertical', lineHeight: 1.6, fontFamily: 'inherit' },
-                onChange: event => set('extraItems', event.target.value),
-              })),
-            h('div', { style: { display: 'flex', gap: 8 } },
-              h('button', {
-                className: 'dsh-todo-solid',
-                style: ui.actionPrimary,
-                disabled: props.loading === true,
-                onClick: () => props.onGenerate(cfg),
-              }, props.loading === true ? T('生成中…') : T('生成报告')),
-              h('button', {
-                className: 'dsh-todo-quiet',
-                style: ui.actionQuiet,
-                disabled: props.loading === true,
-                onClick: () => props.onSave(cfg),
-              }, T('保存配置')))),
+            h('span', { style: { fontSize: 12, fontWeight: 600 } }, T('AI 润色')),
+            info?.available === false
+              ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } },
+                T('当前 profile 没有可用的模型服务'))
+              : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
+                  h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 150 } },
+                    h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('润色模式')),
+                    h('select', {
+                      style: css.input,
+                      value: mode,
+                      onChange: event => set('polishMode', event.target.value),
+                    },
+                      h('option', { value: 'none' }, T('不润色')),
+                      ...(info?.modes ?? []).map(item => h('option', { key: item.id, value: item.id }, T(item.label))))),
+                  h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 150 } },
+                    h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('改写幅度')),
+                    h('select', {
+                      style: css.input,
+                      value: cfg.polishStrength ?? 'medium',
+                      disabled: mode === 'none',
+                      onChange: event => set('polishStrength', event.target.value),
+                    },
+                      ...(info?.strengths ?? []).map(item => h('option', { key: item.id, value: item.id }, T(item.label))))),
+                  h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 200 } },
+                    h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('润色模型')),
+                    h('select', {
+                      style: css.input,
+                      value: cfg.polishModel ?? '',
+                      disabled: mode === 'none',
+                      onChange: event => set('polishModel', event.target.value),
+                    },
+                      h('option', { value: '' },
+                        info?.defaultRoute === null || info?.defaultRoute === undefined
+                          ? T('默认模型')
+                          : `${T('默认模型')}（${info.defaultRoute}）`),
+                      ...(info?.models ?? []).map(item => h('option', {
+                        key: item.value,
+                        value: item.value,
+                      }, `${item.name}（${item.providerName}）`)))),
+                  h(ReportNumber, {
+                    label: T('目标字数（0 = 跟随上限）'), value: cfg.polishTargetChars ?? 0, min: 0, max: 20000,
+                    onChange: value => set('polishTargetChars', value),
+                  })),
+                h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+                  h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('额外要求')),
+                  h('textarea', {
+                    value: cfg.polishCustom ?? '',
+                    rows: 2,
+                    placeholder: T('例如：每条不超过 30 字，突出结果'),
+                    style: { ...css.input, height: 'auto', padding: 7, resize: 'vertical', lineHeight: 1.6, fontFamily: 'inherit' },
+                    onChange: event => set('polishCustom', event.target.value),
+                  }))))),
 
-          // Document column.
-          h('div', { style: { minWidth: 0 } },
-            doc === null
-              ? h('div', {
-                style: {
-                  padding: '32px 16px',
-                  textAlign: 'center',
-                  color: 'var(--dsw-alias-label-secondary)',
-                  fontSize: 12.5,
-                  borderRadius: 10,
-                  border: '1px dashed var(--dsw-alias-border-l1)',
-                },
-              }, T('设置好文案后点「生成报告」。'))
-              : h('div', {
-                style: {
-                  padding: '16px 18px',
-                  borderRadius: 10,
-                  border: '1px solid var(--dsw-alias-border-l1)',
-                  background: 'var(--dsw-alias-bg-layer-1)',
-                },
-              },
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 } },
-                  h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', flex: 1 } },
-                    `${doc.range?.fromDay ?? ''} ~ ${doc.range?.toDay ?? ''} · ${doc.charCount} ${T('字')}`),
-                  h('button', {
-                    className: 'dsh-todo-quiet',
-                    style: ui.actionQuiet,
-                    onClick: () => props.onCopy(doc.markdown),
-                  }, T('复制'))),
-                h(RichText, { text: doc.markdown, keyPrefix: 'rep' })))),
-        props.doc !== null && props.doc.stats !== undefined && h('div', {
+        // ---- Saved reports: a compact strip, each opening a dialog ----
+        (props.savedReports ?? []).length > 0 && h('div', {
           style: {
             display: 'flex',
-            gap: 16,
+            alignItems: 'center',
+            gap: 6,
             flexWrap: 'wrap',
-            fontSize: 11.5,
-            color: 'var(--dsw-alias-label-secondary)',
+            padding: '8px 10px',
+            borderRadius: 10,
+            border: '1px solid var(--dsw-alias-border-l1)',
+            background: 'var(--dsw-alias-bg-layer-1)',
           },
         },
-          h('span', null, T('完成 {n}', { n: props.doc.stats.completed })),
-          h('span', null, T('进行中 {n}', { n: props.doc.stats.doing })),
-          h('span', null, T('逾期 {n}', { n: props.doc.stats.overdue })),
-          h('span', null, T('补充 {n}', { n: props.doc.stats.extras }))))
+          h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, T('已保存')),
+          ...(props.savedReports ?? []).slice(0, 12).map(item => h('button', {
+            key: item.id,
+            type: 'button',
+            className: 'dsh-todo-quiet',
+            style: { ...ui.actionQuiet, height: 24, padding: '0 8px' },
+            title: `${item.charCount} ${T('字')}${item.polished === true ? ` · ${T('含润色')}` : ''}`,
+            onClick: () => props.onOpenSaved(item.id),
+          }, `${item.kind === 'monthly' ? T('月报') : T('周报')} ${item.fromDay}`))),
+
+        // ---- Document: the main area ----
+        doc === null
+          ? h('div', {
+            style: {
+              padding: '40px 16px',
+              textAlign: 'center',
+              color: 'var(--dsw-alias-label-secondary)',
+              fontSize: 12.5,
+              borderRadius: 10,
+              border: '1px dashed var(--dsw-alias-border-l1)',
+            },
+          }, T('点「生成报告」开始。'))
+          : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+            h('div', {
+              style: {
+                padding: '16px 18px',
+                borderRadius: 10,
+                border: '1px solid var(--dsw-alias-border-l1)',
+                background: 'var(--dsw-alias-bg-layer-1)',
+              },
+            },
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 } },
+                h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', flex: 1 } },
+                  `${doc.range?.fromDay ?? ''} ~ ${doc.range?.toDay ?? ''} · ${doc.charCount} ${T('字')}`),
+                h('button', {
+                  className: 'dsh-todo-quiet',
+                  style: ui.actionQuiet,
+                  onClick: () => props.onCopy(doc.markdown),
+                }, T('复制'))),
+              h(RichText, { text: doc.markdown, keyPrefix: 'rep' })),
+            // The polished text sits beside the original: a polish that loses a
+            // fact is visible rather than silently replacing the report.
+            props.polished !== null && h('div', {
+              style: {
+                padding: '16px 18px',
+                borderRadius: 10,
+                border: '1px solid var(--dsw-alias-state-success-primary)',
+                background: 'var(--dsw-alias-bg-layer-1)',
+              },
+            },
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' } },
+                h('span', { style: { fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-state-success-primary)' } },
+                  T('润色结果')),
+                h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', flex: 1 } },
+                  `${T(modeLabel(props.polished.mode))} · ${props.polished.model} · ${props.polished.charCount} ${T('字')}`),
+                h('button', {
+                  className: 'dsh-todo-quiet',
+                  style: ui.actionQuiet,
+                  onClick: () => props.onCopy(props.polished.markdown),
+                }, T('复制')),
+                h('button', {
+                  className: 'dsh-todo-quiet',
+                  style: ui.actionQuiet,
+                  onClick: () => props.onClearPolish(),
+                }, T('放弃'))),
+              h(RichText, { text: props.polished.markdown, keyPrefix: 'pol' }))))
     }
 
     /** Display label of one work kind. */
@@ -2713,6 +2940,13 @@ window.__ModuleLoader__.load({
     }
 
     /** Keyboard/AT label of one view tab. */
+    /** Display labels of the polish modes and strengths the host offers. */
+    const POLISH_MODE_LABELS = {
+      none: '不润色', concise: '精简', formal: '书面化',
+      detailed: '展开', bullet: '要点化', narrative: '叙述化',
+    }
+    const POLISH_STRENGTH_LABELS = { light: '轻度', medium: '中度', strong: '重度' }
+
     const VIEWS = [
       ['list', '列表'],
       ['board', '看板'],
@@ -3473,8 +3707,20 @@ window.__ModuleLoader__.load({
       const [detailId, setDetailId] = useState(null)
       const [summaryId, setSummaryId] = useState(null)
       const [reportCfg, setReportCfg] = useState(null)
-      const [reportDoc, setReportDoc] = useState(null)
+      const [reportDocs, setReportDocs] = useState({ weekly: null, monthly: null })
       const [reportLoading, setReportLoading] = useState(false)
+      const [polishInfo, setPolishInfo] = useState(null)
+      const [polishedDocs, setPolishedDocs] = useState({ weekly: null, monthly: null })
+      // The document and its polish belong to one report kind; the view reads the
+      // pair for the kind it shows.
+      const reportKind = view === 'monthly' ? 'monthly' : 'weekly'
+      const reportDoc = (reportDocs ?? {})[reportKind] ?? null
+      const polished = (polishedDocs ?? {})[reportKind] ?? null
+      const [polishing, setPolishing] = useState(false)
+      const [savedReports, setSavedReports] = useState([])
+      const [savingReport, setSavingReport] = useState(false)
+      const [reportSettingsOpen, setReportSettingsOpen] = useState(false)
+      const [viewingReport, setViewingReport] = useState(null)
 
       const load = useCallback(async () => {
         try {
@@ -3919,7 +4165,7 @@ window.__ModuleLoader__.load({
         })
       }, [data, mutate])
 
-      /** Load the stored report settings once, so the form starts from them. */
+      /** Load the stored report settings and the polish catalogue once. */
       const loadReportOptions = useCallback(async () => {
         try {
           const result = await api('report.options', {})
@@ -3928,6 +4174,12 @@ window.__ModuleLoader__.load({
           // The defaults are enough when the host refuses or the action is absent.
           setReportCfg(current => current ?? {})
         }
+        try {
+          setPolishInfo(await api('report.polishInfo', {}))
+        } catch {
+          // An older host has no polish: the panel simply hides the controls.
+          setPolishInfo({ available: false, modes: [], strengths: [], models: [], defaultRoute: null })
+        }
       }, [])
 
       useEffect(() => {
@@ -3935,12 +4187,89 @@ window.__ModuleLoader__.load({
       }, [loadReportOptions])
 
       /** Build a report for the given kind and show it. */
+      /** Load every saved report, newest period first. */
+      const loadSavedReports = useCallback(async () => {
+        try {
+          const result = await api('report.list', {})
+          setSavedReports(result?.reports ?? [])
+        } catch {
+          // An older host has no saved reports; the section simply stays empty.
+          setSavedReports([])
+        }
+      }, [])
+
+      useEffect(() => {
+        void loadSavedReports()
+      }, [loadSavedReports])
+
+      /**
+       * Store one document for its period.
+       *
+       * The document is passed in rather than read from state: a report is saved
+       * the instant it is generated, before the state update has landed.
+       * @param kind - `weekly` or `monthly`.
+       * @param built - the generated document.
+       * @param polish - the polished version to store alongside it, or null.
+       * @param quiet - true when saving is a side effect rather than the user's action.
+       */
+      const persistReport = useCallback(async (kind, built, polish, quiet) => {
+        if (built === null || built === undefined) return
+        if (quiet !== true) setSavingReport(true)
+        try {
+          await api('report.save', {
+            kind,
+            markdown: built.markdown,
+            fromDay: built.range?.fromDay,
+            toDay: built.range?.toDay,
+            polished: polish?.markdown ?? null,
+            polishMode: polish?.mode ?? null,
+            polishModel: polish === null || polish === undefined ? null : `${polish.provider}/${polish.model}`,
+          })
+          if (quiet !== true) setNotice({ text: T('报告已保存'), todo: null, previous: null })
+          await loadSavedReports()
+        } catch (cause) {
+          // A failed auto-save must not look like a failed generation.
+          if (quiet === true) {
+            setNotice({ text: T('报告已生成，但自动保存失败'), todo: null, previous: null })
+          } else {
+            setError(cause instanceof Error ? cause.message : String(cause))
+          }
+        } finally {
+          if (quiet !== true) setSavingReport(false)
+        }
+      }, [loadSavedReports])
+
+      /** Save the document currently on screen. */
+      const saveCurrentReport = useCallback(async (kind, options) => {
+        await persistReport(kind, reportDocs[kind], polishedDocs[kind], false)
+        void options
+      }, [persistReport, reportDocs, polishedDocs])
+
       const generateReport = useCallback(async (kind, options) => {
         setReportLoading(true)
         try {
           const result = await api('report.build', { kind, options })
-          setReportDoc(result)
+          setReportDocs(current => ({ ...current, [kind]: result }))
           setReportCfg(result?.options ?? options)
+          // The previous polish described the previous document of this kind only.
+          setPolishedDocs(current => ({ ...current, [kind]: null }))
+          // Saving is part of generating: a report nobody can reopen is not kept.
+          await persistReport(kind, result, null, true)
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause))
+        } finally {
+          setReportLoading(false)
+        }
+      }, [persistReport])
+
+      /** Persist the settings, and use the generated document as feedback. */
+      const saveReportOptions = useCallback(async (kind, options) => {
+        setReportLoading(true)
+        try {
+          const result = await api('report.build', { kind, options, save: true })
+          setReportDocs(current => ({ ...current, [kind]: result }))
+          setReportCfg(result?.options ?? options)
+          setPolishedDocs(current => ({ ...current, [kind]: null }))
         } catch (cause) {
           setError(cause instanceof Error ? cause.message : String(cause))
         } finally {
@@ -3948,19 +4277,50 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      /** Persist the settings, and use the generated document as feedback. */
-      const saveReportOptions = useCallback(async (kind, options) => {
-        setReportLoading(true)
+      /** Rewrite the current document with the model; the original stays visible. */
+      const polishReport = useCallback(async (kind, options) => {
+        const target = reportDocs[kind]
+        if (target === null || target === undefined) return
+        setPolishing(true)
         try {
-          const result = await api('report.build', { kind, options, save: true })
-          setReportDoc(result)
-          setReportCfg(result?.options ?? options)
+          const result = await api('report.polish', { markdown: target.markdown, options })
+          setPolishedDocs(current => ({ ...current, [kind]: result }))
+          // The polished text is what the user chose to keep, so it is stored with
+          // the report rather than living only in this tab.
+          await persistReport(kind, target, result, true)
         } catch (cause) {
           setError(cause instanceof Error ? cause.message : String(cause))
+          setNotice({ text: T('润色失败，已保留原文'), todo: null, previous: null })
         } finally {
-          setReportLoading(false)
+          setPolishing(false)
+        }
+      }, [reportDocs, persistReport])
+
+      /**
+       * Open one saved report in a dialog.
+       *
+       * Reading a saved period must not disturb the report being edited, so the
+       * record is shown over the view rather than loaded into it.
+       */
+      const openSavedReport = useCallback(async id => {
+        try {
+          const record = await api('report.get', { id })
+          setViewingReport(record)
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause))
         }
       }, [])
+
+      /** Forget one saved report. */
+      const deleteSavedReport = useCallback(async id => {
+        try {
+          await api('report.delete', { id })
+          setViewingReport(current => (current?.id === id ? null : current))
+          await loadSavedReports()
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause))
+        }
+      }, [loadSavedReports])
 
       /** Put a generated report on the clipboard. */
       const copyReport = useCallback(async markdown => {
@@ -4435,10 +4795,29 @@ window.__ModuleLoader__.load({
           cfg: reportCfg ?? {},
           doc: reportDoc,
           loading: reportLoading,
+          polishInfo,
+          polished,
+          polishing,
           onChange: next => setReportCfg(next),
           onGenerate: options => { void generateReport(view, options) },
           onSave: options => { void saveReportOptions(view, options) },
+          onPolish: options => { void polishReport(view === 'monthly' ? 'monthly' : 'weekly', options) },
+          onClearPolish: () => setPolishedDocs(current => ({ ...current, [view === 'monthly' ? 'monthly' : 'weekly']: null })),
           onCopy: markdown => { void copyReport(markdown) },
+          savedReports,
+          savingReport,
+          settingsOpen: reportSettingsOpen,
+          onToggleSettings: () => setReportSettingsOpen(open => !open),
+          onSaveReport: options => { void saveCurrentReport(view, options) },
+          onOpenSaved: id => { void openSavedReport(id) },
+          onDeleteSaved: id => { void deleteSavedReport(id) },
+        }),
+
+        viewingReport !== null && h(ReportViewer, {
+          record: viewingReport,
+          onClose: () => setViewingReport(null),
+          onCopy: text => { void copyReport(text) },
+          onDelete: id => { void deleteSavedReport(id) },
         }),
 
         view === 'report' && h('div', {
