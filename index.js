@@ -55,7 +55,7 @@ const ENTITY_KINDS = ['projects', 'requesters', 'assignees']
 const TABLES = ['todos', 'projects', 'requesters', 'assignees', 'subtasks', 'relations', 'history', 'settings', 'reports']
 
 /** Build tag of the host half, echoed by `state` so a stale module is visible. */
-const HOST_BUILD = 'h128'
+const HOST_BUILD = 'h129'
 
 /** Newest history entries kept per todo. */
 const HISTORY_LIMIT = 100
@@ -3265,7 +3265,6 @@ export async function apply(ctx) {
       properties: {
         action: {
           type: 'string',
-          required: true,
           enum: ['add', 'list', 'get', 'update', 'done', 'move', 'remove', 'dispatch'],
           description: 'Operation to perform.',
         },

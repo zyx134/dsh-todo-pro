@@ -467,6 +467,7 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 版本 | 主要变化 |
 |---|---|
+| **0.1.11** | 修复 `todo` 工具 schema 里的非法 `required: true`（严格校验的网关会因此拒绝整个请求，报 "This turn failed"）；新增 `npm run verify:schema` 并在发布前自动执行 |
 | **0.1.10** | 修复周报与月报共用同一份文档导致内容相同（改为按类型各存一份，润色版同样分开）；周报 / 月报能力完成：可选的 AI 润色（五种模式、三档幅度、模型可选、目标字数与额外要求）；**生成即自动保存**，按周期一份（覆盖不堆叠，原文与润色版都存），已保存报告以标签条列出、点开为弹窗（原文/润色切换、复制）；布局改为工具栏 + 折叠设置；新增 `reports` 表，存储域升到版本 3 并兼容 1/2 |
 
 | **0.1.9** | 文档：安装方式补充「插件页 → 添加插件 → 输入包名」这条最省事的路径；视图数订正为十种 |
@@ -960,6 +961,7 @@ Appending summaries to notes made "notes" both the request and the output, and i
 
 | Version | Changes |
 |---|---|
+| **0.1.11** | Fixed an invalid `required: true` in the `todo` tool schema — a strictly validating gateway rejected the whole request with "This turn failed"; added `npm run verify:schema`, run automatically before publishing |
 | **0.1.10** | Fixed the weekly and monthly views sharing one document (each kind now keeps its own, and so does its polish); completed the weekly and monthly report features: optional AI polish (five modes, three strengths, a selectable model, a target length and an extra instruction); **generating saves automatically**, one row per period (overwriting rather than piling up, both texts stored), with saved periods listed as chips that open in a dialog offering original/polished switching and copy; the layout is now a toolbar with collapsed settings; added the `reports` table and moved the storage domain to version 3, compatible with 1 and 2 |
 
 | **0.1.9** | Docs: added the easiest install path — Plugins → Add plugin → enter the package name; corrected the view count to ten |
