@@ -228,6 +228,15 @@ window.__ModuleLoader__.load({
       '待办事项': 'Todo items',
       '默认目录': 'default directory',
       '标题': 'Title', '状态': 'Status', '标签': 'Tags',
+      // Dispatch and history notices that reached the panel without an entry.
+      '任务已进入「进行中」。打开该会话即可查看执行进度；AI 完成后任务会自动转为「待验收」。':
+        'The task is now in progress. Open the session to follow along; it moves to review when the agent finishes.',
+      '运行中': 'Running',
+      '先在设置里选一种润色模式': 'Choose a polish mode in the settings first',
+      '执行摘要已更新': 'Run summary updated',
+      '已逾期 · ': 'Overdue · ',
+      '今日到期 · ': 'Due today · ',
+      '{build} · 负责人 {n}': '{build} · {n} owner(s)',
     }
 
     /**
@@ -2547,7 +2556,24 @@ window.__ModuleLoader__.load({
                   style: ui.actionQuiet,
                   onClick: () => props.onClearPolish(),
                 }, T('放弃'))),
-              h(RichText, { text: props.polished.markdown, keyPrefix: 'pol' }))))
+              h(RichText, { text: props.polished.markdown, keyPrefix: 'pol' }))),
+
+        // ---- Period totals ----
+        // The counts behind the document, so a reader can tell at a glance whether
+        // the period was busy without counting the items themselves.
+        doc !== null && doc.stats !== undefined && h('div', {
+          style: {
+            display: 'flex',
+            gap: 16,
+            flexWrap: 'wrap',
+            fontSize: 11.5,
+            color: 'var(--dsw-alias-label-secondary)',
+          },
+        },
+          h('span', null, T('完成 {n}', { n: doc.stats.completed })),
+          h('span', null, T('进行中 {n}', { n: doc.stats.doing })),
+          h('span', null, T('逾期 {n}', { n: doc.stats.overdue })),
+          h('span', null, T('补充 {n}', { n: doc.stats.extras }))))
     }
 
     /** Display label of one work kind. */
@@ -4687,7 +4713,7 @@ window.__ModuleLoader__.load({
           h('span', {
             style: { marginLeft: 'auto', fontSize: 10, color: 'var(--dsw-alias-label-secondary)', opacity: 0.7 },
             title: T('客户端构建标记（用于确认是否加载了最新版本）'),
-          }, `${BUILD} · 负责人 ${assigneeOptions.length}`)),
+          }, T('{build} · 负责人 {n}', { build: BUILD, n: assigneeOptions.length }))),
 
         data === null && h('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, T('加载中…')),
 

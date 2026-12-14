@@ -453,6 +453,31 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 ---
 
+## 测试
+
+```bash
+npm test              # 全部 8 套、274 条断言
+npm run test:host     # 只跑宿主
+npm run test:client   # 只跑客户端
+npm run test -- report  # 只跑路径含 report 的套件
+```
+
+| 套件 | 覆盖 |
+|---|---|
+| `host/crud` | 创建、读取、更新、状态机、复制、回收站、历史 |
+| `host/entity` | 项目/需求人/负责人的创建、改名、归档、合并、`__self__` |
+| `host/report` | 周期边界（周一~周五 / 整月）、分组、字数上限、保存与回看、润色目录 |
+| `host/schema` | 工具 JSON Schema 的结构合法性 |
+| `client/panel` | 工具栏、统计卡、筛选、行操作、空态 |
+| `client/identity` | 侧栏 id 与主面板 key 一致、路由、locale 命名空间 |
+| `client/i18n` | 词典完整性与无重复、占位符、中英切换 |
+| `client/report` | 周月报各存一份、折叠设置、润色控件、报告弹窗 |
+
+`tests/harness.mjs` 提供两边共用的启动器：客户端用桩 React 并**从源码读出 hook 顺序**
+（手写槽位表会在加一个 `useState` 时静默错位），宿主用内存域和可替换的服务。
+
+**`npm test` 已挂进 `prepublishOnly`**——测试红了就发不出去。
+
 ## 限制
 
 - 依赖宿主的 Web 服务器与 Connection 信任闸门；纯 CLI profile 下没有面板，但仍可用 Agent 工具
@@ -467,6 +492,7 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 版本 | 主要变化 |
 |---|---|
+| **0.1.12** | 测试套件入库（`tests/`，8 套 274 条断言），`npm test` 挂进 `prepublishOnly`；补全 7 条缺失的中文文案与 1 处硬编码的构建标记 |
 | **0.1.11** | 修复 `todo` 工具 schema 里的非法 `required: true`（严格校验的网关会因此拒绝整个请求，报 "This turn failed"）；新增 `npm run verify:schema` 并在发布前自动执行 |
 | **0.1.10** | 修复周报与月报共用同一份文档导致内容相同（改为按类型各存一份，润色版同样分开）；周报 / 月报能力完成：可选的 AI 润色（五种模式、三档幅度、模型可选、目标字数与额外要求）；**生成即自动保存**，按周期一份（覆盖不堆叠，原文与润色版都存），已保存报告以标签条列出、点开为弹窗（原文/润色切换、复制）；布局改为工具栏 + 折叠设置；新增 `reports` 表，存储域升到版本 3 并兼容 1/2 |
 
@@ -489,7 +515,7 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 
 | 文档 | 内容 |
 |---|---|
-| [开发历程](docs/DEVELOPMENT.md) | 设计取舍、六个迭代阶段、**19 个真实踩过的坑**、方法论 |
+| [开发历程](docs/DEVELOPMENT.md) | 设计取舍、六个迭代阶段、**20 个真实踩过的坑**、方法论 |
 | [发布指南](docs/PUBLISH.md) | 一键发布、市场索引、GitHub Pages 部署 |
 
 
@@ -947,6 +973,32 @@ Appending summaries to notes made "notes" both the request and the output, and i
 
 ---
 
+## Testing
+
+```bash
+npm test              # all 8 suites, 274 assertions
+npm run test:host     # the host half only
+npm run test:client   # the client half only
+npm run test -- report  # suites whose path contains "report"
+```
+
+| Suite | Covers |
+|---|---|
+| `host/crud` | create, read, update, the status machine, duplicate, recycle bin, history |
+| `host/entity` | project/requester/owner create, rename, archive, merge, `__self__` |
+| `host/report` | period boundaries (Monday–Friday / whole month), grouping, character budget, save and reopen, polish catalogue |
+| `host/schema` | the tool's JSON Schema is structurally valid |
+| `client/panel` | toolbar, stat cards, filters, row actions, empty states |
+| `client/identity` | sidebar id equals the main-panel key, route, locale namespace |
+| `client/i18n` | dictionary completeness and no duplicates, placeholders, language switching |
+| `client/report` | per-kind documents, collapsed settings, polish controls, the report dialog |
+
+`tests/harness.mjs` supplies the shared launcher for both halves: the client gets a stub React
+with the hook order **read from the source** (a hand-written slot table silently shifts when a
+`useState` is added), and the host gets an in-memory domain and replaceable services.
+
+**`npm test` runs in `prepublishOnly`** — a red suite cannot be published.
+
 ## Limitations
 
 - Needs the host web server and the Connection trust gate; a CLI-only profile has no panel, though the agent tool still works
@@ -961,6 +1013,7 @@ Appending summaries to notes made "notes" both the request and the output, and i
 
 | Version | Changes |
 |---|---|
+| **0.1.12** | Test suites moved into the repository (`tests/`, 8 suites, 274 assertions) with `npm test` in `prepublishOnly`; added 7 missing Chinese strings and one hardcoded build marker |
 | **0.1.11** | Fixed an invalid `required: true` in the `todo` tool schema — a strictly validating gateway rejected the whole request with "This turn failed"; added `npm run verify:schema`, run automatically before publishing |
 | **0.1.10** | Fixed the weekly and monthly views sharing one document (each kind now keeps its own, and so does its polish); completed the weekly and monthly report features: optional AI polish (five modes, three strengths, a selectable model, a target length and an extra instruction); **generating saves automatically**, one row per period (overwriting rather than piling up, both texts stored), with saved periods listed as chips that open in a dialog offering original/polished switching and copy; the layout is now a toolbar with collapsed settings; added the `reports` table and moved the storage domain to version 3, compatible with 1 and 2 |
 

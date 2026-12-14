@@ -56,11 +56,14 @@
     "sync-index": "node scripts/sync-index.mjs",
     "verify:index": "node scripts/sync-index.mjs --check",
     "verify:package": "node scripts/verify-package.mjs",
-    "prepublishOnly": "node scripts/check-schema.mjs && node scripts/verify-package.mjs",
+    "prepublishOnly": "node tests/run.mjs && node scripts/check-schema.mjs && node scripts/verify-package.mjs",
     "postpublish": "node scripts/sync-index.mjs",
     "release": "node scripts/release.mjs",
     "hooks": "node scripts/install-hooks.mjs",
     "check:commit": "node scripts/check-commit.mjs",
-    "verify:schema": "node scripts/check-schema.mjs"
+    "verify:schema": "node scripts/check-schema.mjs",
+    "test": "node tests/run.mjs",
+    "test:host": "node tests/run.mjs host",
+    "test:client": "node tests/run.mjs client"
   }
 }
