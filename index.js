@@ -55,7 +55,7 @@ const ENTITY_KINDS = ['projects', 'requesters', 'assignees']
 const TABLES = ['todos', 'projects', 'requesters', 'assignees', 'subtasks', 'relations', 'history', 'settings', 'reports']
 
 /** Build tag of the host half, echoed by `state` so a stale module is visible. */
-const HOST_BUILD = 'h129'
+const HOST_BUILD = 'h130'
 
 /** Newest history entries kept per todo. */
 const HISTORY_LIMIT = 100
@@ -3206,18 +3206,53 @@ export async function apply(ctx) {
 
   // ---- HTTP route behind the Web panel ------------------------------------
 
-  /** Admit one browser request through Connection's trust gate when present. */
+  /** Set once the manual trust probe has been reported as unusable. */
+  let trustProbeWarned = false
+
+  /**
+   * Admit one browser request through Connection's trust gate.
+   *
+   * DSH 0.3 moved this decision into the route itself: a `WebRoute` carries an
+   * `auth` policy and the web server runs the `webserver/authorize` waterfall
+   * before calling the handler. Probing `connection.admit` by hand now walks the
+   * Context proxy into `connection.authentication`, which the plugin does not
+   * inject — that read throws and the panel sees a 500 instead of its data.
+   *
+   * The route therefore declares its policy (see the registration below) and this
+   * probe is only a fallback for an older host, where `auth` is ignored. It never
+   * fails a request: a host that has already authorized the call must not be
+   * second-guessed by a check we cannot run.
+   * @param req - the incoming request.
+   * @returns false only when the host explicitly rejects the request.
+   */
   function admitted(req) {
-    const connection = ctx.get('connection')
-    if (connection === undefined) return true
-    const rejection = connection.requestRejection
-    if (typeof rejection === 'function') return rejection.call(connection, req) === undefined
-    const admit = connection.admit
-    if (typeof admit === 'function') {
-      const verdict = admit.call(connection, req)
-      return !(verdict !== null && typeof verdict === 'object' && 'rejection' in verdict)
+    let connection
+    try {
+      connection = ctx.get('connection')
+    } catch {
+      // Reading the service itself is the thing that throws on a newer host.
+      return true
     }
-    return true
+    if (connection === undefined) return true
+    try {
+      const rejection = connection.requestRejection
+      if (typeof rejection === 'function') return rejection.call(connection, req) === undefined
+      const admit = connection.admit
+      if (typeof admit === 'function') {
+        const verdict = admit.call(connection, req)
+        return !(verdict !== null && typeof verdict === 'object' && 'rejection' in verdict)
+      }
+      return true
+    } catch (error) {
+      // The host already ran its own gate before dispatching here.
+      if (!trustProbeWarned) {
+        trustProbeWarned = true
+        ctx.logger?.info?.(
+          `dsh-todo: the manual trust probe is unavailable on this host, relying on the route policy: ${String(error)}`,
+        )
+      }
+      return true
+    }
   }
 
   const handler = async (req, res) => {
@@ -3245,7 +3280,15 @@ export async function apply(ctx) {
     }
   }
 
-  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: API_PREFIX, handler }))
+  // `anonymous` still runs the trusted Host/Origin check; it only says the panel
+  // does not need a bearer token. A same-origin `fetch` from the panel carries no
+  // Authorization header, so `required` would turn every call into a 401.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'prefix',
+    path: API_PREFIX,
+    auth: 'anonymous',
+    handler,
+  }))
 
   // ---- Agent tool ---------------------------------------------------------
 
