@@ -456,7 +456,7 @@ AI 只能把任务推进到「待验收」，**不能直接标记完成**。
 ## 测试
 
 ```bash
-npm test              # 全部 8 套、274 条断言
+npm test              # 全部 9 套、318 条断言
 npm run test:host     # 只跑宿主
 npm run test:client   # 只跑客户端
 npm run test -- report  # 只跑路径含 report 的套件
@@ -468,6 +468,7 @@ npm run test -- report  # 只跑路径含 report 的套件
 | `host/entity` | 项目/需求人/负责人的创建、改名、归档、合并、`__self__` |
 | `host/report` | 周期边界（周一~周五 / 整月）、分组、字数上限、保存与回看、润色目录 |
 | `host/schema` | 工具 JSON Schema 的结构合法性 |
+| `host/host-compat` | 跨 DSH 版本的路由鉴权契约、每个 action 仍可调用 |
 | `client/panel` | 工具栏、统计卡、筛选、行操作、空态 |
 | `client/identity` | 侧栏 id 与主面板 key 一致、路由、locale 命名空间 |
 | `client/i18n` | 词典完整性与无重复、占位符、中英切换 |
@@ -492,6 +493,7 @@ npm run test -- report  # 只跑路径含 report 的套件
 
 | 版本 | 主要变化 |
 |---|---|
+| **0.1.13** | 适配 DSH 0.3.0-rc.2：路由改为声明 `auth` 策略，不再手动调 `connection.admit`（新宿主上会抛 `cannot get property "connection.authentication" without inject`）；旧宿主保留带保护的兜底探测 |
 | **0.1.12** | 测试套件入库（`tests/`，8 套 274 条断言），`npm test` 挂进 `prepublishOnly`；补全 7 条缺失的中文文案与 1 处硬编码的构建标记 |
 | **0.1.11** | 修复 `todo` 工具 schema 里的非法 `required: true`（严格校验的网关会因此拒绝整个请求，报 "This turn failed"）；新增 `npm run verify:schema` 并在发布前自动执行 |
 | **0.1.10** | 修复周报与月报共用同一份文档导致内容相同（改为按类型各存一份，润色版同样分开）；周报 / 月报能力完成：可选的 AI 润色（五种模式、三档幅度、模型可选、目标字数与额外要求）；**生成即自动保存**，按周期一份（覆盖不堆叠，原文与润色版都存），已保存报告以标签条列出、点开为弹窗（原文/润色切换、复制）；布局改为工具栏 + 折叠设置；新增 `reports` 表，存储域升到版本 3 并兼容 1/2 |
@@ -515,7 +517,7 @@ npm run test -- report  # 只跑路径含 report 的套件
 
 | 文档 | 内容 |
 |---|---|
-| [开发历程](docs/DEVELOPMENT.md) | 设计取舍、六个迭代阶段、**20 个真实踩过的坑**、方法论 |
+| [开发历程](docs/DEVELOPMENT.md) | 设计取舍、六个迭代阶段、**21 个真实踩过的坑**、方法论 |
 | [发布指南](docs/PUBLISH.md) | 一键发布、市场索引、GitHub Pages 部署 |
 
 
@@ -976,7 +978,7 @@ Appending summaries to notes made "notes" both the request and the output, and i
 ## Testing
 
 ```bash
-npm test              # all 8 suites, 274 assertions
+npm test              # all 9 suites, 318 assertions
 npm run test:host     # the host half only
 npm run test:client   # the client half only
 npm run test -- report  # suites whose path contains "report"
@@ -988,6 +990,7 @@ npm run test -- report  # suites whose path contains "report"
 | `host/entity` | project/requester/owner create, rename, archive, merge, `__self__` |
 | `host/report` | period boundaries (Monday–Friday / whole month), grouping, character budget, save and reopen, polish catalogue |
 | `host/schema` | the tool's JSON Schema is structurally valid |
+| `host/host-compat` | the route-auth contract across DSH versions, and every action still answers |
 | `client/panel` | toolbar, stat cards, filters, row actions, empty states |
 | `client/identity` | sidebar id equals the main-panel key, route, locale namespace |
 | `client/i18n` | dictionary completeness and no duplicates, placeholders, language switching |
@@ -1013,6 +1016,7 @@ with the hook order **read from the source** (a hand-written slot table silently
 
 | Version | Changes |
 |---|---|
+| **0.1.13** | DSH 0.3.0-rc.2 compatibility: the route declares its `auth` policy instead of probing `connection.admit` by hand (which throws `cannot get property "connection.authentication" without inject` on the new host); an older host keeps a guarded fallback |
 | **0.1.12** | Test suites moved into the repository (`tests/`, 8 suites, 274 assertions) with `npm test` in `prepublishOnly`; added 7 missing Chinese strings and one hardcoded build marker |
 | **0.1.11** | Fixed an invalid `required: true` in the `todo` tool schema — a strictly validating gateway rejected the whole request with "This turn failed"; added `npm run verify:schema`, run automatically before publishing |
 | **0.1.10** | Fixed the weekly and monthly views sharing one document (each kind now keeps its own, and so does its polish); completed the weekly and monthly report features: optional AI polish (five modes, three strengths, a selectable model, a target length and an extra instruction); **generating saves automatically**, one row per period (overwriting rather than piling up, both texts stored), with saved periods listed as chips that open in a dialog offering original/polished switching and copy; the layout is now a toolbar with collapsed settings; added the `reports` table and moved the storage domain to version 3, compatible with 1 and 2 |

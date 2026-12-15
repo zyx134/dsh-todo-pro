@@ -21,7 +21,7 @@
 | 视图 | 10 种（含周报、月报） |
 | 报表 | 11 张 |
 | 数据表 | 8 张 |
-| 测试 | 8 套、274 条断言，全绿（`tests/`，入库可跑） |
+| 测试 | 9 套、318 条断言，全绿（`tests/`，入库可跑） |
 
 以上数字均由脚本实测，不是估算：行数取自 `wc -l`，action 取自 `case '…':` 计数，
 套件与断言取自实际运行结果。
@@ -485,6 +485,49 @@ React.useState = myStub                  // 这行已经晚了
 - **字符串要挂在父节点上**。"那个写着「复制」的按钮"需要按钮自己的文本，
   放到全局列表里就找不到归属。
 
+### 21. DSH 0.3 把鉴权从插件里挪到了路由上
+
+升级到 0.3.0-rc.2 后，面板整个变 500：
+
+```
+cannot get property "connection.authentication" without inject
+```
+
+栈直接指到自己的代码：
+
+```
+at Proxy.admit (dsh-client-connection/lib/index.js:422)
+at admitted (dsh-todo-plugin/index.js:3217)
+```
+
+原来插件自己守门：
+
+```js
+const connection = ctx.get('connection')
+const verdict = connection.admit.call(connection, req)
+```
+
+新版本里 `admit` 内部读 `this.authentication`，而 `authentication` 是一个
+**带点号的服务名**（`connection.authentication`）。Cordis 的 Context 代理要求
+按名注入才能读，所以这次读抛错——插件没声明它，于是整个 handler 500。
+
+新契约是 `WebRoute.auth`：
+
+```js
+webServer.register({ kind: 'prefix', path, auth: 'anonymous', handler })
+```
+
+`'anonymous'` 仍然跑可信 Host/Origin 检查，只是不要求 bearer token——
+面板是同源 `fetch`，不带 Authorization 头，声明 `'required'` 会把每次调用变成 401。
+
+修法是**不再手动守门**，同时给旧宿主留一条带 `try/catch` 的兜底：
+旧版本不认 `auth` 字段，靠 `admit` 才拦得住；新版本已经在我们之前跑完
+`webserver/authorize` 瀑布，再探一次只会自找麻烦。
+
+**教训**：升级宿主后，先看错误栈指向自己还是宿主。这条栈的每一帧都在
+`node_modules` 里，只有 `admitted` 是我们——那说明契约变了，不是宿主有 bug。
+`tests/host/host-compat` 现在守着这个契约。
+
 ---
 
 ## 七、方法论沉淀
@@ -511,6 +554,7 @@ React.useState = myStub                  // 这行已经晚了
 | 测试入库并可一条命令跑 | 放 `/tmp` 会被清理，绿过一次也无法复现 |
 | 每条断言反向验证 | 从没红过的测试只是注释 |
 | 桩只渲染一次 | 二次渲染会读错钩子表，得到空树 |
+| 路由鉴权用 `auth` 字段，不手动调 `connection.admit` | 0.3 起该调用会穿透 Context 代理抛错 |
 
 ### 对发布
 
